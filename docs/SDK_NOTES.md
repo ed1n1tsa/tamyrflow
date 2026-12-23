@@ -78,7 +78,9 @@
 - `-[NSString year]` / `-[__NSCFString year]`
 - `-[NSString hour]` / `-[NSTaggedPointerString hour]`
 
-Это unrecognized selector: метод `year` или `hour` вызван у `NSString`. Точная строка закрытого `.m`, где строка попала в переменную даты, в этой задаче пошагово не восстанавливалась. Подтверждено только совпадение: парсер и `DateHandle` вызывают `year`/`hour`, а crash log показывает получателя `NSString`.
+Ранее это записывалось как unrecognized selector. Уточнение 2026-12-23: в самом SDK есть категория `NSString(Time)` в `NSString+Time.o` с методами `year`, `month`, `day`, `hour`, `minute`. Если категория попала в бинарник приложения, вызов `[строка year]` законен. Crash log всё равно показывает получателя `NSString`. Не доказано, была ли категория загружена в той сборке. Нельзя добавлять свои методы `year`/`hour` к `NSString`: они уже есть в SDK, дубль даст конфликт категорий.
+
+Линкуемый `VeepooBleSDK.framework/VeepooBleSDK` — static archive (`ar`), не dylib. Категории статической библиотеки линкер подключает только если объект уже нужен или задан `-ObjC` / `-all_load`. В target TamyrFlow `OTHER_LDFLAGS` нет, `-ObjC` не задан. Официальный demo `VeepooBleSDKDemo` задаёт `-ObjC`. Это подтверждённое отличие интеграции. Что именно отсутствие `-ObjC` вызвало прошлый вылет, на устройстве ещё не воспроизведено.
 
 Цепочка чтения сна с часов:
 
@@ -164,6 +166,36 @@
 - `JL_BLEKit` и `JLDialUnit` содержат пересекающиеся Objective-C классы. Проект линкует `Vendor/JL_BLEKit_NoDup.a`, иначе runtime предупреждает, что класс реализован дважды. См. `Vendor/README.md`.
 - У предсобранных `ABParTool`, `GRDFUSDK`, `JLDialUnit` и у `ZipZap` часто нет dSYM. Это даёт предупреждение Upload Symbols, не обязательно отказ TestFlight. См. `Docs/TESTFLIGHT_DSYM.md`.
 - В том же документе зафиксировано: слишком высокий Minimum iOS в App Store Connect, например `26.2` из-за номера SDK Xcode, блокирует установку. В проекте `IPHONEOS_DEPLOYMENT_TARGET = 17.0`.
+
+## Исследование SDK для чтения сна, 2026-12-23
+
+Интернет в среде проверки был доступен.
+
+Линкуемая копия: `/VeepooBleSDK.framework` в корне репозитория. Именно её подключает `project.pbxproj`.
+
+- `CFBundleShortVersionString` = `0.0.0.1` — это не версия SDK.
+- В бинарнике есть строка версии `2.2.69.15`.
+- SHA-256 бинарника: `136fc38a1b85dae3e8920037b497f96752c00a3bb954da7778834a5db1f2aa57`.
+- Сборка: Xcode 16F6, iPhoneOS 18.5 SDK, `MinimumOSVersion` 9.0. Календарной даты сборки в Info.plist нет.
+- Рядом лежит другая копия `Framework/VeepooBleSDK.framework` версии `2.0.42.15`. В target она не линкуется. Заголовки и бинарник этих двух копий смешивать нельзя.
+
+Официальные источники:
+
+- https://github.com/HBandSDK/iOS_Ble_SDK
+- документация: https://github.com/HBandSDK/iOS_Ble_SDK/wiki/VeepooSDK-iOS-API-Document
+- demo сна: `VPTestSleepController.swift`
+- на master 2026-12-23 бинарник в `Framework/2.2.XX.15` содержит версию `2.2.121.15`; последний коммит репозитория тоже называет `2.2.121.15`
+- публичный заголовок `VPAccurateSleepModel.h` у локальной `2.2.69.15` и у официальной `2.2.121.15` совпал по SHA-256. Бинарники разные. Обновлять SDK без отдельной проверки совместимости нельзя. У новых сборок заявлен более высокий минимальный iOS: в commit `2.2.118.15` указано «最低版本支持15.0», в plist официального framework `MinimumOSVersion` = 15.0. TamyrFlow сейчас требует iOS 17.0, но это не проверка совместимости бинарника.
+
+Официальный путь сна:
+
+1. После пароля SDK читает дневные данные, обычно через `veepooSdkStartReadDeviceAllData`.
+2. Для `sleepType != 0 && sleepType != 2` demo читает уже сохранённые модели: `VPDataBaseOperation.veepooSDKGetAccurateSleepData`.
+3. Demo не вызывает `veepooSDK_readSleepData` на экране сна.
+
+TamyrFlow отключил AllData и stub-ит разбор accurate-sleep. Поэтому чтение локальной БД не получает свежий сон с часов.
+
+Безопасный следующий шаг: отдельное минимальное iOS-приложение с тем же SDK `2.2.69.15`, флагом `-ObjC`, без crash guard TamyrFlow. На ET488 выполнить официальный AllData и затем `GetAccurateSleepData`. Основное приложение до этого результата не менять. Crash guard в TamyrFlow не снимать. Свои `year`/`hour` для `NSString` не добавлять.
 
 ## Supabase
 

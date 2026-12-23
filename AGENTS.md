@@ -43,3 +43,5 @@
 Подробности — в `docs/SDK_NOTES.md`. История ошибки компиляции — в `docs/KNOWN_ERRORS.md`.
 
 Подтверждённый ET488: `sleepType=1`, `stressType=0`, `hrvType=3`, `saveDays=3`. Не запускать чтение точного сна с часов, пока `TFAccurateSleepCrashGuard` отбрасывает `modelWithAccurateSleepData`. Не считать стресс: на этих часах `stressType=0`.
+
+Линкуемый VeepooBleSDK — static archive версии `2.2.69.15`. Не путать с копией `Framework/VeepooBleSDK.framework` версии `2.0.42.15`. Не добавлять свои категории `year`/`hour` к `NSString`: они уже есть в `NSString+Time` внутри SDK. Не обновлять SDK до официальной `2.2.121.15` без отдельной проверки. Перед любым изменением линковки читать `docs/SDK_NOTES.md`.
