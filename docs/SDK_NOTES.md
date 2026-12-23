@@ -80,7 +80,7 @@
 
 Ранее это записывалось как unrecognized selector. Уточнение 2026-12-23: в самом SDK есть категория `NSString(Time)` в `NSString+Time.o` с методами `year`, `month`, `day`, `hour`, `minute`. Если категория попала в бинарник приложения, вызов `[строка year]` законен. Crash log всё равно показывает получателя `NSString`. Не доказано, была ли категория загружена в той сборке. Нельзя добавлять свои методы `year`/`hour` к `NSString`: они уже есть в SDK, дубль даст конфликт категорий.
 
-Линкуемый `VeepooBleSDK.framework/VeepooBleSDK` — static archive (`ar`), не dylib. Категории статической библиотеки линкер подключает только если объект уже нужен или задан `-ObjC` / `-all_load`. В конфигурациях `Debug` и `Release` у target TamyrFlow `OTHER_LDFLAGS` нет, `-ObjC` не задан. Конфигурация `DebugObjC` добавляет `-ObjC`. Официальный demo `VeepooBleSDKDemo` задаёт `-ObjC`. Это подтверждённое отличие интеграции. Что именно отсутствие `-ObjC` вызвало прошлый вылет, на устройстве ещё не воспроизведено.
+Линкуемый `VeepooBleSDK.framework/VeepooBleSDK` — static archive (`ar`), не dylib. Категории статической библиотеки линкер подключает только если объект уже нужен или задан `-ObjC` / `-all_load`. В конфигурациях `Debug` и `Release` у target TamyrFlow `OTHER_LDFLAGS` нет, `-ObjC` не задан. Конфигурация `DebugObjC` добавляет `-ObjC`. Официальный demo `VeepooBleSDKDemo` задаёт `-ObjC`. A/B-тест на iPhone подтвердил: без `-ObjC` методы `NSString(Time)` в приложении отсутствуют, с `-ObjC` присутствуют.
 
 В линкуемом архиве `2.2.69.15` объект `NSString+Time.o` содержит категорию `NSString(Time)` с методами `year`, `month`, `day`, `hour`, `minute`, `changeTimeToMinute`, `differentValueWithOtherTime:`, `convertHexData`. Другие категории `NSString` в том же архиве: `NSString(Attribute)` и `NSString(Local)`.
 
@@ -213,7 +213,19 @@ TamyrFlow отключил AllData и stub-ит разбор accurate-sleep. П�
 6. Если `DebugObjC` нет в списке, закрыть и снова открыть проект.
 7. После проверки вернуть Build Configuration в `Debug`. `Release` не выбирать для этой проверки и не менять.
 
-Пока runtime-проверка не показала разницу между `Debug` и `DebugObjC`, crash guard не снимать, AllData и чтение сна не запускать, SDK не обновлять.
+A/B-тест на физическом iPhone 2026-12-23:
+- `Debug` без `-ObjC`: все 8 методов `NSString(Time)` отсутствуют, `responds=NO`, `classMethod=NO`.
+- `DebugObjC` с `-ObjC`: все 8 методов присутствуют, `responds=YES`, `classMethod=YES`. Приложение собралось и запустилось.
+- Проблема линковки подтверждена. `Release` не менялся.
+
+Отдельная команда чтения сна:
+- Публичный метод `veepooSDK_readSleepDataWithDayNumber:result:` объявлен на `VPPeripheralBaseManage`.
+- В бинарнике `2.2.69.15` реализация `VPPeripheralBaseManage` — одна инструкция `ret`. Колбэк не вызывается, BLE-команда не отправляется.
+- `VPPeripheralManage`, который назначает TamyrFlow, этот метод не переопределяет.
+- Реальная реализация есть у `VPPeripheralAddManage`. TamyrFlow этот менеджер не назначает. Входящие пакеты получает назначенный `peripheralManage`.
+- На `VPPeripheralManage` чтение сна с часов начинается из `veepooSdkStartReadDeviceAllData`: он вызывает внутренний `readOneDaySleepData`. После сна `readDeviceSleepDataComplete` переходит к `readOneDayFiveOriginalData`, то есть AllData продолжает другие показатели.
+
+Пока отдельно не подтверждён контролируемый AllData-тест, crash guard глобально не снимать, обработчики HRV и других day-dump не разблокировать, SDK не обновлять.
 
 `-ObjC` подтягивает все Objective-C члены статических библиотек. Статические архивы в линковке TamyrFlow: `VeepooBleSDK`, `JL_BLEKit_NoDup.a`, `DFUnits`. `JLDialUnit`, `ABParTool`, `GRDFUSDK` и `ZipZap` — динамические framework. FMDB и MJExtension собираются из исходников target, поэтому `-ObjC` их состав не меняет.
 

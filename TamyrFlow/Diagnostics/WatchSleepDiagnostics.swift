@@ -181,7 +181,7 @@ final class WatchSleepDiagnostics: ObservableObject {
     }
 
     private static func segment(from model: VPAccurateSleepModel, index: Int, fallbackDate: String) -> Segment {
-        let line = model.sleepLine?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let line = model.sleepLine.trimmingCharacters(in: .whitespacesAndNewlines)
         return Segment(
             id: "\(fallbackDate)-\(index)",
             sleepDate: fallbackDate,

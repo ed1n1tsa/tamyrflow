@@ -190,10 +190,10 @@
 - Название: accurate-sleep read blocked by crash guard
 - Файл и место: `VPAccurateSleepModel`, `VPHandleDeviceAccurateSleepData`, `TFAccurateSleepCrashGuard.m`, DEBUG-диагностика сна
 - Текст ошибки: ранее `-[NSString year]` и `-[NSString hour]`. Новый вылет в этой задаче не воспроизводился.
-- Причина: чтение сна с часов проходит через парсер, который вызывает `year`/`hour`. В SDK эти методы объявлены категорией `NSString(Time)`. Линкуемый SDK — static archive, а у TamyrFlow нет `-ObjC`, который есть в официальном demo. Это возможная причина, по которой категория не попала в приложение. На устройстве эта гипотеза ещё не воспроизведена. Crash guard отбрасывает путь разбора. Отключать guard в основном приложении нельзя.
-- Исправление: DEBUG-кнопка не вызывает `veepooSDK_readSleepData` и AllData. Она только проверяет локальную БД SDK через `TFTryObjC` и явно сообщает, что чтение с часов заблокировано.
-- Как избежать повторения: не снимать stub `modelWithAccurateSleepData` и не запускать sleep dump, пока нет проверенного парсера или исправленного SDK.
-- Статус проверки: анализ заголовков и бинарника выполнен. Получение реальных сегментов сна с ET488 не подтверждено.
+- Причина: чтение сна с часов проходит через парсер, который вызывает `year`/`hour`. A/B-тест 2026-12-23 подтвердил: без `-ObjC` методы `NSString(Time)` в приложении отсутствуют, с `-ObjC` присутствуют. Crash guard по-прежнему отбрасывает путь разбора. Отключать guard глобально нельзя.
+- Исправление: DEBUG-кнопка пока не вызывает AllData. Отдельная команда `veepooSDK_readSleepDataWithDayNumber` на текущем `VPPeripheralManage` не читает часы: в `VPPeripheralBaseManage` это пустой `ret`, а `VPPeripheralManage` метод не переопределяет.
+- Как избежать повторения: не считать вызов `veepooSDK_readSleepDataWithDayNumber` на `VPPeripheralManage` чтением с часов. Не снимать stub HRV и других day-dump обработчиков.
+- Статус проверки: A/B наличие методов подтверждено пользователем на iPhone. Получение сегментов сна с ET488 ещё не запускалось.
 - Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — DEBUG-диагностика могла показать снимок прошлых часов
@@ -208,14 +208,26 @@
 - Статус проверки: код изменён. Повторная проверка на iPhone в этой правке не выполнялась.
 - Коммит или PR: PR #26
 
-## 2026-12-23 — Гипотеза отсутствующего `-ObjC` ещё не доказана на устройстве
+## 2026-12-23 — Без `-ObjC` методы `NSString(Time)` не попадают в приложение
 
 - Дата: 2026-12-23
-- Название: NSString(Time) category may be stripped without -ObjC
+- Название: NSString(Time) category stripped without -ObjC
 - Файл и место: линкуемый `VeepooBleSDK` static archive; `TamyrFlow.xcodeproj` конфигурации `Debug` и `DebugObjC`
-- Текст ошибки: ранее `-[NSString year]` / `-[NSString hour]`. Новый вылет в этой задаче не воспроизводился.
-- Причина: Apple QA1490 описывает, что category methods из static library могут не попасть в приложение без `-ObjC`. У TamyrFlow этого флага не было. В SDK категория `NSString(Time)` есть. Это гипотеза, не результат device-проверки.
-- Исправление: добавлена DEBUG runtime-проверка селекторов и отдельная конфигурация `DebugObjC`. Сами методы не вызываются. Crash guard, AllData и чтение сна не менялись.
-- Как избежать повторения: не считать гипотезу доказанной, пока `Debug` и `DebugObjC` не сравнены на iPhone. Инструкция переключения — в `docs/SDK_NOTES.md`.
-- Статус проверки: код и инструкция добавлены. Сборка Xcode и прогон на iPhone в среде агента не выполнялись.
+- Текст ошибки: ранее `-[NSString year]` / `-[NSString hour]`. A/B-проверка на физическом iPhone: в `Debug` все 8 методов `responds=NO` и `classMethod=NO`; в `DebugObjC` все 8 методов `responds=YES` и `classMethod=YES`.
+- Причина: Apple QA1490. Линкуемый SDK — static archive. Без `-ObjC` категория `NSString(Time)` из `NSString+Time.o` не загружается. С `-ObjC` методы присутствуют. Сборка `DebugObjC` на устройстве собралась и запустилась.
+- Исправление: для проверки методов использована конфигурация `DebugObjC`. `Release` не менялся. Crash guard глобально не снимался.
+- Как избежать повторения: не собирать отладочный разбор сна без `-ObjC`. Наличие методов проверять через `respondsToSelector` и `class_getInstanceMethod`, не вызывая `year`/`hour`.
+- Статус проверки: пользователь подтвердил A/B-тест на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: PR #26
+
+## 2026-12-23 — `sleepLine` в Swift не optional
+
+- Дата: 2026-12-23
+- Название: `sleepLine` optional chaining compile error
+- Файл и место: `TamyrFlow/Diagnostics/WatchSleepDiagnostics.swift:184`
+- Текст ошибки: пользователь исправил вручную в Xcode. Исходная строка использовала `model.sleepLine?.trimmingCharacters`.
+- Причина: в заголовке `sleepLine` объявлен как `NSString *`, но в этой сборке Swift импортирует свойство без optional. Optional chaining к такому свойству не компилируется.
+- Исправление: `let line = model.sleepLine.trimmingCharacters(in: .whitespacesAndNewlines)`
+- Как избежать повторения: перед optional chaining сверять фактический Swift-тип свойства SDK, не выводить его только из `*` в `.h`.
+- Статус проверки: пользователь сообщил, что эта строка нужна для компиляции. Повторная сборка агентом не выполнялась.
 - Коммит или PR: PR #26
