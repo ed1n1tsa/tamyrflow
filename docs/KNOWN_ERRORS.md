@@ -26,7 +26,7 @@
 - Исправление: читать `model.cpuType`.
 - Как избежать повторения: перед обращением к Veepoo-свойству из Swift сверять импортированное имя, не копировать идентификатор из `.h`.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась: нет `xcodebuild`. Нужна проверка в Xcode на ветке `cursor/watch-capability-diag-5c00`.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — `UInt` передан в параметр `Int` для `cpuTypeLabel`
 
@@ -38,7 +38,7 @@
 - Исправление: параметр `cpuTypeLabel` объявлен как `UInt`.
 - Как избежать повторения: брать тип параметра из Swift-импорта свойства SDK, не смешивать `UInt` и `Int`.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — `UInt` передан в параметр `Int` для `healthGlanceLabel`
 
@@ -50,7 +50,7 @@
 - Исправление: параметр `healthGlanceLabel` объявлен как `UInt`.
 - Как избежать повторения: для `healthGlanceType`, `stressType` и `cpuType` использовать `UInt`.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — `UInt` передан в параметр `Int` для `stressStatus`
 
@@ -62,7 +62,7 @@
 - Исправление: параметр `stressStatus` объявлен как `UInt`.
 - Как избежать повторения: не объявлять обработчик `stressType` как `Int` или `NSUInteger`.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — `NSUInteger` в сигнатуре `stressStatus`
 
@@ -74,7 +74,7 @@
 - Исправление: заменить `NSUInteger` на `UInt`.
 - Как избежать повторения: в Swift-файлах не использовать `NSUInteger`.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — `NSUInteger` в сигнатуре `cpuTypeLabel`
 
@@ -86,7 +86,7 @@
 - Исправление: параметр функции имеет тип `UInt`.
 - Как избежать повторения: Swift-обёртки над `NSUInteger`-свойствами SDK писать через `UInt`.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — `NSUInteger` в сигнатуре `healthGlanceLabel`
 
@@ -98,7 +98,7 @@
 - Исправление: параметр функции имеет тип `UInt`.
 - Как избежать повторения: не переносить Objective-C typedef в Swift-сигнатуры.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — Несовместимость `UInt` и `Int` при работе с VeepooBleSDK
 
@@ -110,7 +110,7 @@
 - Исправление: `sleepType` и `hrvType` обрабатываются как `Int`; `cpuType`, `stressType`, `healthGlanceType` — как `UInt`.
 - Как избежать повторения: таблица типов в `docs/SDK_NOTES.md`.
 - Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
-- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## Ранее — падения `VPAccurateSleepModel` после подключения часов
 
