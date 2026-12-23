@@ -28,6 +28,10 @@ final class BluetoothViewModel: ObservableObject {
         self.bleService = resolvedBleService
         self.healthService = VeepooHealthService(bleService: resolvedBleService)
 
+        #if DEBUG
+        WatchCapabilityDiagnostics.shared.attach(bleService: resolvedBleService)
+        #endif
+
         resolvedBleService.$connectionStatus
             .removeDuplicates()
             .receive(on: DispatchQueue.main)

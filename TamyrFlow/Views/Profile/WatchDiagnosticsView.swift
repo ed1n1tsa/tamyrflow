@@ -1,0 +1,229 @@
+#if DEBUG
+import SwiftUI
+
+/// Temporary DEBUG-only watch capability screen. Not compiled into Release.
+struct WatchDiagnosticsView: View {
+    @ObservedObject private var diagnostics = WatchCapabilityDiagnostics.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var toast: String?
+
+    var body: some View {
+        ZStack {
+            ProfileSetupBackground()
+
+            VStack(spacing: 0) {
+                topBar
+                    .padding(.horizontal, ProfileTheme.contentInset)
+                    .padding(.top, 6)
+
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Только DEBUG. Читает флаги SDK после авторизации часов. Дампы сна, HRV и AllData не запускаются.")
+                            .font(AppFont.interBold(12))
+                            .foregroundStyle(ProfileTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        actionRow
+
+                        sectionTitle("Параметры устройства")
+                        paramsCard
+
+                        sectionTitle("Статус функций")
+                        statusCard
+
+                        sectionTitle("Автоматический мониторинг")
+                        autoMonitCard
+                    }
+                    .padding(.horizontal, ProfileTheme.contentInset)
+                    .padding(.top, 14)
+                    .padding(.bottom, 32)
+                }
+            }
+
+            if let toast {
+                VStack {
+                    Spacer()
+                    Text(toast)
+                        .font(AppFont.interBold(13))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Capsule().fill(Color(red: 0.05, green: 0.18, blue: 0.12).opacity(0.95)))
+                        .padding(.bottom, 28)
+                }
+            }
+        }
+        .navigationBarHidden(true)
+        .task {
+            if diagnostics.snapshot == nil {
+                await diagnostics.refresh()
+            }
+        }
+    }
+
+    private var topBar: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Text("Диагностика часов")
+                .font(AppFont.interBold(17))
+                .foregroundStyle(.white)
+            Spacer()
+            Color.clear.frame(width: 36, height: 36)
+        }
+    }
+
+    private var actionRow: some View {
+        VStack(spacing: 10) {
+            Button {
+                Task { await diagnostics.refresh() }
+            } label: {
+                HStack {
+                    if diagnostics.isRefreshing {
+                        ProgressView().tint(.white)
+                    }
+                    Text("Обновить диагностику")
+                        .font(AppFont.interBold(15))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Capsule().fill(ProfileTheme.accent))
+            }
+            .buttonStyle(.plain)
+            .disabled(diagnostics.isRefreshing)
+
+            Button {
+                diagnostics.copyReportToPasteboard()
+                flash(diagnostics.lastCopyMessage ?? "Отчёт скопирован")
+            } label: {
+                Text("Скопировать диагностический отчёт")
+                    .font(AppFont.interBold(14))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        Capsule()
+                            .strokeBorder(ProfileTheme.cardBorder, lineWidth: 1)
+                            .background(Capsule().fill(ProfileTheme.cardFill))
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(diagnostics.snapshot == nil)
+        }
+    }
+
+    private var paramsCard: some View {
+        let snap = diagnostics.snapshot
+        return VStack(spacing: 0) {
+            row("Модель", snap?.modelName ?? "—")
+            divider
+            row("deviceVersion", snap?.deviceVersion ?? "—")
+            divider
+            row("CPUType", valueWithLabel(snap?.cpuTypeRaw, snap?.cpuTypeLabel))
+            divider
+            row("sleepType", snap?.sleepTypeRaw ?? "—")
+            divider
+            row("stressType", snap?.stressTypeRaw ?? "—")
+            divider
+            row("hrvType", snap?.hrvTypeRaw ?? "—")
+            divider
+            row("hrvSupportAllDay", snap?.hrvSupportAllDayRaw ?? "—")
+            divider
+            row("healthGlanceType", valueWithLabel(snap?.healthGlanceTypeRaw, snap?.healthGlanceTypeLabel))
+            divider
+            row("saveDays", snap?.saveDaysRaw ?? "—")
+        }
+        .profileCard()
+    }
+
+    private var statusCard: some View {
+        let snap = diagnostics.snapshot
+        return VStack(spacing: 0) {
+            row("Обычный сон", snap?.ordinarySleep.rawValue ?? WatchCapabilityDiagnostics.SupportStatus.unknown.rawValue)
+            divider
+            row("Точный сон", snap?.preciseSleep.rawValue ?? WatchCapabilityDiagnostics.SupportStatus.unknown.rawValue)
+            divider
+            row("Стресс", snap?.stress.rawValue ?? WatchCapabilityDiagnostics.SupportStatus.unknown.rawValue)
+            divider
+            row("HRV", snap?.hrv.rawValue ?? WatchCapabilityDiagnostics.SupportStatus.unknown.rawValue)
+            divider
+            row("Автоматический мониторинг", snap?.autoMonitoring.rawValue ?? WatchCapabilityDiagnostics.SupportStatus.unknown.rawValue)
+        }
+        .profileCard()
+    }
+
+    private var autoMonitCard: some View {
+        let snap = diagnostics.snapshot
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(snap?.autoMonitNote ?? "Нет данных")
+                .font(AppFont.interBold(12))
+                .foregroundStyle(ProfileTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let rows = snap?.autoMonitRows, !rows.isEmpty {
+                ForEach(rows) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(item.typeName) (raw \(item.typeRaw))")
+                            .font(AppFont.interBold(14))
+                            .foregroundStyle(.white)
+                        Text("on=\(item.isOn ? "YES" : "NO")  interval=\(item.intervalMinutes) мин  \(item.startTime)–\(item.endTime)  range=\(item.supportsRangeTime ? "YES" : "NO")")
+                            .font(AppFont.interBold(12))
+                            .foregroundStyle(ProfileTheme.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .padding(14)
+        .profileCard()
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(AppFont.interBold(13))
+            .foregroundStyle(ProfileTheme.muted)
+            .padding(.top, 4)
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(title)
+                .font(AppFont.interBold(13))
+                .foregroundStyle(ProfileTheme.muted)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(AppFont.interBold(13))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(ProfileTheme.rowDivider).frame(height: 0.5).padding(.leading, 16)
+    }
+
+    private func valueWithLabel(_ raw: String?, _ label: String?) -> String {
+        let r = raw ?? "—"
+        guard let label, !label.isEmpty else { return r }
+        return "\(r) · \(label)"
+    }
+
+    private func flash(_ text: String) {
+        withAnimation { toast = text }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            withAnimation { toast = nil }
+        }
+    }
+}
+#endif
