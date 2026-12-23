@@ -389,10 +389,11 @@ struct WatchConnectFlowView: View {
                     }
                     permissionBusy = false
                     #if TAMYRFLOW_BETA
-                    if isLinked {
+                    let canFinishSetup = isLinked
                     #else
-                    if isLinked || permissions.allGrantedOrUnavailable {
+                    let canFinishSetup = isLinked || permissions.allGrantedOrUnavailable
                     #endif
+                    if canFinishSetup {
                         connectPhase = 4
                         step = 5
                         // Fire-and-forget battery; never block this button on SDK callback.

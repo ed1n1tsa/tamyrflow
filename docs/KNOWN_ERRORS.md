@@ -303,3 +303,15 @@
 - Как избежать повторения: если файл обращается к `session.user`, `user.id` или `user.email`, добавить `import Auth`. Одного `import Supabase` в другом файле недостаточно: свойства видны только там, где импортирован модуль, который их объявляет.
 - Статус проверки: ошибку сообщил пользователь после сборки в Xcode. Повторная компиляция агентом не выполнялась. `xcodebuild` недоступен.
 - Коммит или PR: PR #27, ветка `cursor/ble-persistent-link-5c00`
+
+## 2026-12-23 — WatchConnectFlowView: `#if` разорвал незакрытый `if`
+
+- Дата: 2026-12-23
+- Название: Expected `}` / Expected declaration / Extraneous `}` at top level
+- Файл и место: `TamyrFlow/Views/Watch/WatchConnectFlowView.swift`, кнопка продолжения на шаге разрешений
+- Текст ошибки: `Expected '}' at end of brace statement` (дважды), `Expected declaration`, `Extraneous '}' at top level`. Пользователь сообщил эти 4 ошибки при сборке Beta 1.1.1 (12) в Xcode.
+- Причина: условие `if` было разрезано между `#if TAMYRFLOW_BETA` и `#else`, а закрывающая `}` осталась после `#endif`. Swift разбирает обе ветки `#if`, поэтому видит две открывающие `{` и одну закрывающую `}`.
+- Исправление: каждая ветка задаёт полное `let canFinishSetup`, затем один общий `if canFinishSetup`. Поведение Beta и Release не менялось: Beta по-прежнему требует `isLinked`, Release сохраняет прежнее условие. Версия Beta остаётся `1.1.1` (12).
+- Как избежать повторения: не оставлять незакрытую скобку внутри `#if` или `#else`. Перед commit разбирать изменённые Swift-файлы через `swiftc -frontend -parse` для нужных флагов компиляции.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. После исправления файл и остальные изменённые Swift-файлы разобраны `swiftc -frontend -parse` без ошибок для конфигураций без флагов, `DEBUG`, `TAMYRFLOW_BETA` и `DEBUG TAMYRFLOW_OBJC`. Полная сборка `xcodebuild` не выполнялась.
+- Коммит или PR: PR #27, ветка `cursor/ble-persistent-link-5c00`
