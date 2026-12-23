@@ -41,3 +41,5 @@
 - типа `NSUInteger` в Swift нет.
 
 Подробности — в `docs/SDK_NOTES.md`. История ошибки компиляции — в `docs/KNOWN_ERRORS.md`.
+
+Подтверждённый ET488: `sleepType=1`, `stressType=0`, `hrvType=3`, `saveDays=3`. Не запускать чтение точного сна с часов, пока `TFAccurateSleepCrashGuard` отбрасывает `modelWithAccurateSleepData`. Не считать стресс: на этих часах `stressType=0`.

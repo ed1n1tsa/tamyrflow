@@ -30,6 +30,7 @@ final class BluetoothViewModel: ObservableObject {
 
         #if DEBUG
         WatchCapabilityDiagnostics.shared.attach(bleService: resolvedBleService)
+        WatchSleepDiagnostics.shared.attach(bleService: resolvedBleService)
         #endif
 
         resolvedBleService.$connectionStatus

@@ -4,6 +4,7 @@ import SwiftUI
 /// Temporary DEBUG-only watch capability screen. Not compiled into Release.
 struct WatchDiagnosticsView: View {
     @ObservedObject private var diagnostics = WatchCapabilityDiagnostics.shared
+    @ObservedObject private var sleepDiagnostics = WatchSleepDiagnostics.shared
     @Environment(\.dismiss) private var dismiss
     @State private var toast: String?
 
@@ -33,6 +34,9 @@ struct WatchDiagnosticsView: View {
 
                         sectionTitle("Автоматический мониторинг")
                         autoMonitCard
+
+                        sectionTitle("Диагностика сна")
+                        sleepDiagnosticsCard
                     }
                     .padding(.horizontal, ProfileTheme.contentInset)
                     .padding(.top, 14)
@@ -184,6 +188,92 @@ struct WatchDiagnosticsView: View {
         }
         .padding(14)
         .profileCard()
+    }
+
+    private var sleepDiagnosticsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Чтение сна с часов не запускается, пока crash guard отбрасывает парсер VPAccurateSleepModel. HealthKit в этой диагностике не используется.")
+                .font(AppFont.interBold(12))
+                .foregroundStyle(ProfileTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker("Дата", selection: $sleepDiagnostics.selectedDate) {
+                ForEach(sleepDiagnostics.availableDates, id: \.self) { date in
+                    Text(Self.dayLabel(date)).tag(date)
+                }
+            }
+            .pickerStyle(.menu)
+            .tint(.white)
+
+            Button {
+                Task { await sleepDiagnostics.readSelectedDay() }
+            } label: {
+                HStack {
+                    if sleepDiagnostics.isReading {
+                        ProgressView().tint(.white)
+                    }
+                    Text("Получить данные сна")
+                        .font(AppFont.interBold(15))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Capsule().fill(ProfileTheme.accent))
+            }
+            .buttonStyle(.plain)
+            .disabled(sleepDiagnostics.isReading)
+
+            Button {
+                sleepDiagnostics.copyReportToPasteboard()
+                flash("Отчёт сна скопирован")
+            } label: {
+                Text("Скопировать отчёт сна")
+                    .font(AppFont.interBold(14))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        Capsule()
+                            .strokeBorder(ProfileTheme.cardBorder, lineWidth: 1)
+                            .background(Capsule().fill(ProfileTheme.cardFill))
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(sleepDiagnostics.report == nil)
+
+            if let report = sleepDiagnostics.report {
+                row("Статус", report.outcome.rawValue)
+                row("Дата", report.selectedDate)
+                row("Сегментов", "\(report.segmentCount)")
+                row("Источник", report.source)
+                Text(report.detail)
+                    .font(AppFont.interBold(12))
+                    .foregroundStyle(ProfileTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ForEach(report.segments) { segment in
+                    VStack(alignment: .leading, spacing: 4) {
+                        row("Засыпание", segment.fallAsleep)
+                        row("Пробуждение", segment.wake)
+                        row("Всего, мин", segment.totalMinutes)
+                        row("Глубокий, мин", segment.deepMinutes)
+                        row("Лёгкий, мин", segment.lightMinutes)
+                        row("REM, мин", segment.remMinutes)
+                        row("Бодрствование, мин", segment.awakeMinutes)
+                        row("Поминутная кривая", segment.hasMinuteCurve ? "есть" : "нет")
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .profileCard()
+    }
+
+    private static func dayLabel(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ru_RU")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
     }
 
     private func sectionTitle(_ text: String) -> some View {

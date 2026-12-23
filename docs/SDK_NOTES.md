@@ -40,7 +40,66 @@
 - `hrvSupportAllDay`: `YES` — HRV за сутки; `NO` — окно `00:00`–`08:00`.
 - `saveDays`: сколько дней данных хранит устройство.
 
-Наличие этих функций на конкретной модели ET488/E488 нужно читать с подключённых часов. В репозитории модель фигурирует как ET488.
+## Подтверждённые параметры ET488
+
+Проверка DEBUG-сборки на физическом iPhone с реальными часами ET488 выполнена успешно. Пользователь подтвердил результат 2026-12-23. Агент эту сборку сам не запускал: в среде нет `xcodebuild`.
+
+Снятые параметры:
+
+- `modelName=ET488`
+- `deviceVersion=00.17.01`
+- `CPUType=1` (JieLi)
+- `sleepType=1`
+- `stressType=0`
+- `hrvType=3`
+- `hrvSupportAllDay=NO`
+- `healthGlanceType=0`
+- `saveDays=3`
+- точный сон: поддерживается
+- автомониторинг: таймаут чтения `veepooSDKReadAutoMonitSwitchInfo`
+
+Следствия только из этих значений и комментариев SDK:
+
+- `sleepType=1` означает точный сон. Обычный сон для этих часов не заявлен.
+- `stressType=0` по комментарию SDK означает, что стресс не поддерживается.
+- `hrvType=3` ненулевой, поэтому HRV по комментарию `VPPeripheralModel` присутствует. Само значение `3` отдельной расшифровкой в заголовке не описано.
+- `hrvSupportAllDay=NO` означает окно HRV `00:00`–`08:00`, не полные сутки.
+- `healthGlanceType=0` означает, что микрообследование не поддерживается.
+- `saveDays=3` означает, что часы хранят 3 дня данных. Заголовок чтения: `dayNumber` не больше `saveDays`.
+
+## Разбор падений accurate-sleep
+
+Публичный заголовок `VPAccurateSleepModel` хранит `sleepTime` и `wakeTime` как `NSString`. В бинарнике SDK у `VPAccurateSleepModel.o` есть форматы `yyyy-MM-dd HH:mm` и `yyyy-MM-dd`, вызовы `year`, а также внутренние поля `sleepYear`, `wakeYear`, `sleepHour`, `sleepDate`.
+
+`VPHandleDeviceAccurateSleepData` читает `sleepTime` / `wakeTime`, вызывает `dateWithString:format:`, затем `howMuchDaysFromDate:toDate:` и `changetoYearMonDayDateWithDate:`. `DateHandle` отправляет селекторы `year` и `hour`.
+
+Зафиксированные тексты падений:
+
+- `-[NSString year]` / `-[__NSCFString year]`
+- `-[NSString hour]` / `-[NSTaggedPointerString hour]`
+
+Это unrecognized selector: метод `year` или `hour` вызван у `NSString`. Точная строка закрытого `.m`, где строка попала в переменную даты, в этой задаче пошагово не восстанавливалась. Подтверждено только совпадение: парсер и `DateHandle` вызывают `year`/`hour`, а crash log показывает получателя `NSString`.
+
+Цепочка чтения сна с часов:
+
+`veepooSDK_readSleepDataWithDayNumber` → `handleOneDayAllSleepData:` → `handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:` → `modelWithAccurateSleepData:dayNumber:sleepType:`.
+
+`TFAccurateSleepCrashGuard` подменяет эти методы и отбрасывает пакет. Пока guard включён, чтение сна с часов не разбирает и не сохраняет accurate-sleep. Снимать guard ради диагностики нельзя.
+
+Безопасный способ получить свежие данные точного сна с ET488 при включённом guard не найден. Допустимо только чтение уже лежащих моделей через `veepooSDKGetAccurateSleepDataWithDate:andTableID:` внутри `TFTryObjC`. Если база пуста, это не доказательство отсутствия сна на часах.
+
+## HRV при `hrvType=3`
+
+Измерения в этой задаче не запускались.
+
+По заголовкам SDK, без проверки на ET488:
+
+- Отдельного публичного метода ручного HRV-теста в `VPPeripheralBaseManage.h` не найдено. Есть `VPSettingAutomaticHRVTest` и автотип `VPAutoMonitTestTypeHRV`. Чтение автомониторинга на этих часах завершилось таймаутом, поэтому включён ли ночной HRV, не подтверждено.
+- История: `veepooSdkStartReadDeviceHrvData` и чтение БД `veepooSDKGetDeviceHrvDataWithDate:andTableID:`. Метод `veepooSDK_readHrvDataWithDayNumber:maxPackage:result:` в заголовке помечен как недоступный.
+- RR: в словаре HRV ключ `hearts` описан как массив RR за минуту, каждое значение умножить на 10. Отдельное чтение: `veepooSDK_readRRIntervalDataWithDayNumber:blockNumber:result:`, заголовок говорит, что устройство поддерживает 3 дня. Совпадает с `saveDays=3`, но вызов на ET488 не выполнялся.
+- RMSSD и SDNN в HRV-заголовках не объявлены. Они есть у результата ECG: `diseaseSdnn`, `diseaseRmssd`, единицы ms. Наличие ECG на этом ET488 диагностикой не снималось.
+- Единица `hrvValue` в `VPDataBaseOperation.h` не указана. В модели микротеста поле `hrv` тоже без единицы. Не подставлять ms, пока это не подтвердит документация или измерение.
+- Оценка стресса по HRV пока не делается. `stressType=0` означает, что штатный стресс SDK на этих часах не поддерживается. Считать стресс из пульса нельзя.
 
 ## Автомониторинг
 
