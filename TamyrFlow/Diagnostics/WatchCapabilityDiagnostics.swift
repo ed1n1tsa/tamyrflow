@@ -130,11 +130,14 @@ final class WatchCapabilityDiagnostics: ObservableObject {
     }
 
     func copyReportToPasteboard() {
-        guard let snapshot else {
-            lastCopyMessage = "Нет отчёта"
-            return
+        var lines: [String] = []
+        if let snapshot {
+            lines.append(reportText(snapshot))
+        } else {
+            lines.append("TAMYRFLOW_DIAGNOSTICS")
+            lines.append(contentsOf: SDKRuntimeDiagnostics.reportLines())
         }
-        UIPasteboard.general.string = reportText(snapshot)
+        UIPasteboard.general.string = lines.joined(separator: "\n")
         lastCopyMessage = "Отчёт скопирован"
         logLine("report_copied")
     }
@@ -429,6 +432,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
                 "autoMonit \(row.typeName) raw=\(row.typeRaw) on=\(row.isOn) intervalMin=\(row.intervalMinutes) \(row.startTime)-\(row.endTime) range=\(row.supportsRangeTime)"
             )
         }
+        lines.append(contentsOf: SDKRuntimeDiagnostics.reportLines())
         return lines.joined(separator: "\n")
     }
 }

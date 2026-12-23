@@ -7,6 +7,7 @@ struct WatchDiagnosticsView: View {
     @ObservedObject private var sleepDiagnostics = WatchSleepDiagnostics.shared
     @Environment(\.dismiss) private var dismiss
     @State private var toast: String?
+    @State private var sdkReport = SDKRuntimeDiagnostics.probe()
 
     var body: some View {
         ZStack {
@@ -35,6 +36,9 @@ struct WatchDiagnosticsView: View {
                         sectionTitle("Автоматический мониторинг")
                         autoMonitCard
 
+                        sectionTitle("Диагностика SDK")
+                        sdkDiagnosticsCard
+
                         sectionTitle("Диагностика сна")
                         sleepDiagnosticsCard
                     }
@@ -59,6 +63,8 @@ struct WatchDiagnosticsView: View {
         }
         .navigationBarHidden(true)
         .task {
+            sdkReport = SDKRuntimeDiagnostics.probe()
+            SDKRuntimeDiagnostics.log(sdkReport)
             if diagnostics.snapshot == nil {
                 await diagnostics.refresh()
             }
@@ -119,7 +125,6 @@ struct WatchDiagnosticsView: View {
                     )
             }
             .buttonStyle(.plain)
-            .disabled(diagnostics.snapshot == nil)
         }
     }
 
@@ -184,6 +189,26 @@ struct WatchDiagnosticsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
                 }
+            }
+        }
+        .padding(14)
+        .profileCard()
+    }
+
+    private var sdkDiagnosticsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Проверка только наличия методов NSString(Time). Сами year/hour не вызываются. AllData и чтение сна не запускаются.")
+                .font(AppFont.interBold(12))
+                .foregroundStyle(ProfileTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            row("Конфигурация", sdkReport.buildConfiguration)
+            row("Флаг TAMYRFLOW_OBJC", sdkReport.objcFlagCompiled ? "да" : "нет")
+            row("Все методы на месте", sdkReport.allPresent ? "да" : "нет")
+            ForEach(sdkReport.methods, id: \.selector) { method in
+                row(
+                    method.selector,
+                    "responds=\(method.respondsToSelector ? "YES" : "NO")  classMethod=\(method.classGetInstanceMethod ? "YES" : "NO")"
+                )
             }
         }
         .padding(14)

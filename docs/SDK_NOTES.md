@@ -195,7 +195,16 @@
 
 TamyrFlow отключил AllData и stub-ит разбор accurate-sleep. Поэтому чтение локальной БД не получает свежий сон с часов.
 
-Безопасный следующий шаг: отдельное минимальное iOS-приложение с тем же SDK `2.2.69.15`, флагом `-ObjC`, без crash guard TamyrFlow. На ET488 выполнить официальный AllData и затем `GetAccurateSleepData`. Основное приложение до этого результата не менять. Crash guard в TamyrFlow не снимать. Свои `year`/`hour` для `NSString` не добавлять.
+Безопасный следующий шаг: сначала доказать runtime-наличие методов `NSString(Time)`. DEBUG-диагностика проверяет селекторы через `respondsToSelector` и `class_getInstanceMethod` и сами `year`/`hour` не вызывает.
+
+Конфигурации:
+- `Debug` — без `-ObjC`.
+- `DebugObjC` — только DEBUG, `OTHER_LDFLAGS = ($(inherited), -ObjC)`.
+- `Release` не менялся.
+
+Пока runtime-проверка не показала разницу между `Debug` и `DebugObjC`, crash guard не снимать, AllData и чтение сна не запускать, SDK не обновлять.
+
+`-ObjC` подтягивает все Objective-C члены статических библиотек. Среди просмотренных архивов категория `NSString(Time)` найдена только в VeepooBleSDK. У MJExtension категория `NSString` использует префикс `mj_`. Полная проверка duplicate symbols без линковки в Xcode не выполнялась. Уже известный дубль классов JL_BLEKit / JLDialUnit по-прежнему обходится через `JL_BLEKit_NoDup.a`.
 
 ## Supabase
 
