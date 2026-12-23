@@ -83,7 +83,7 @@ final class BluetoothViewModel: ObservableObject {
     }
 
     var statusText: String {
-        bleService.connectionStatus.localizedLabel
+        bleService.linkStatusLabel
     }
 
     var batteryText: String {
@@ -102,7 +102,15 @@ final class BluetoothViewModel: ObservableObject {
     }
 
     var currentDeviceName: String {
-        bleService.connectedDevice?.deviceName ?? "-"
+        if let name = bleService.connectedDevice?.deviceName, !name.isEmpty {
+            return name
+        }
+        #if TAMYRFLOW_BETA
+        if !bleService.pairedDeviceName.isEmpty {
+            return bleService.pairedDeviceName
+        }
+        #endif
+        return "-"
     }
 
     var currentDeviceAddress: String {
@@ -234,6 +242,9 @@ final class BluetoothViewModel: ObservableObject {
     func handleAppSceneActive(_ active: Bool) {
         if active {
             bleService.prepareForBackgroundBLE()
+            #if TAMYRFLOW_BETA
+            bleService.reconcileSession(trigger: "foreground")
+            #endif
             if bleService.connectionStatus == .verified {
                 startRealtimeStepPolling()
             }
@@ -254,6 +265,9 @@ final class BluetoothViewModel: ObservableObject {
         if let auth { authService = auth }
         bleService.configureSDKIfNeeded()
         bleService.refreshBluetoothStateIfConfigured()
+        #if TAMYRFLOW_BETA
+        bleService.reconcileSession(trigger: "launch")
+        #endif
         try? await Task.sleep(nanoseconds: 500_000_000)
 
         guard bleService.isBluetoothOn else { return }

@@ -15,14 +15,30 @@ struct MyWatchPage: View {
     @State private var showSettings = false
     @State private var showWatchAlerts = false
     @State private var showDialInfo = false
+    @State private var showForgetConfirm = false
 
     private var isConnected: Bool {
-        vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        vm.bleService.isWatchSessionReady
     }
 
     private var deviceName: String {
-        vm.bleService.connectedDevice?.deviceName ?? "SyncWatch Pro"
+        if let name = vm.bleService.connectedDevice?.deviceName, !name.isEmpty {
+            return name
+        }
+        #if TAMYRFLOW_BETA
+        if !vm.bleService.pairedDeviceName.isEmpty {
+            return vm.bleService.pairedDeviceName
+        }
+        #endif
+        return "SyncWatch Pro"
+    }
+
+    private var statusLabel: String {
+        #if TAMYRFLOW_BETA
+        vm.bleService.linkStatusLabel
+        #else
+        isConnected ? L10n.Profile.connected : L10n.Profile.disconnected
+        #endif
     }
 
     private var batteryPercent: Int? {
@@ -89,7 +105,26 @@ struct MyWatchPage: View {
         .navigationDestination(isPresented: $showDialInfo) {
             WatchFacesPageView()
         }
+        #if TAMYRFLOW_BETA
+        .alert(L10n.Watch.forgetConfirm, isPresented: $showForgetConfirm) {
+            Button(L10n.Watch.forgetAction, role: .destructive) {
+                vm.bleService.forgetPairedWatch()
+            }
+            Button(L10n.Watch.cancel, role: .cancel) {}
+        } message: {
+            Text(L10n.Watch.forgetConfirmBody)
+        }
+        #endif
     }
+
+    #if TAMYRFLOW_BETA
+    private var autoConnectBinding: Binding<Bool> {
+        Binding(
+            get: { vm.bleService.autoConnectEnabled },
+            set: { vm.bleService.setAutoConnectEnabled($0) }
+        )
+    }
+    #endif
 
     // MARK: - Chrome
 
@@ -131,7 +166,7 @@ struct MyWatchPage: View {
                         Circle()
                             .fill(isConnected ? ProfileTheme.connected : AppTheme.danger)
                             .frame(width: 8, height: 8)
-                        Text(isConnected ? L10n.Profile.connected : L10n.Profile.disconnected)
+                        Text(statusLabel)
                             .font(AppFont.interBold(13))
                             .foregroundStyle(.white.opacity(0.85))
                     }
@@ -150,7 +185,15 @@ struct MyWatchPage: View {
                         .buttonStyle(.plain)
                     } else {
                         Button {
+                            #if TAMYRFLOW_BETA
+                            if vm.bleService.hasSavedPairing {
+                                vm.bleService.reconnectSavedWatch()
+                            } else {
+                                showConnectFlow = true
+                            }
+                            #else
                             showConnectFlow = true
+                            #endif
                         } label: {
                             Text(L10n.Watch.connect)
                                 .font(AppFont.interBold(14))
@@ -161,6 +204,32 @@ struct MyWatchPage: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    #if TAMYRFLOW_BETA
+                    if vm.bleService.hasSavedPairing {
+                        Toggle(isOn: autoConnectBinding) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.Watch.autoConnect)
+                                    .font(AppFont.interBold(13))
+                                    .foregroundStyle(.white)
+                                Text(L10n.Watch.autoConnectSub)
+                                    .font(AppFont.interBold(11))
+                                    .foregroundStyle(ProfileTheme.muted)
+                            }
+                        }
+                        .tint(ProfileTheme.accent)
+
+                        Button {
+                            showForgetConfirm = true
+                        } label: {
+                            Text(L10n.Watch.forget)
+                                .font(AppFont.interBold(13))
+                                .foregroundStyle(AppTheme.danger)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    #endif
                 }
             }
 

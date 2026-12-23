@@ -15,8 +15,7 @@ struct WatchFacesPageView: View {
     @State private var errorMessage: String?
 
     private var isConnected: Bool {
-        vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        vm.bleService.isWatchSessionReady
     }
 
     var body: some View {

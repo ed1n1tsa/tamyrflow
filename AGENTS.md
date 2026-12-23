@@ -5,6 +5,7 @@
 - `AGENTS.md` — правила для агентов
 - `docs/KNOWN_ERRORS.md` — история подтверждённых ошибок и исправлений
 - `docs/SDK_NOTES.md` — особенности VeepooBleSDK, HealthKit, Bluetooth и соседних библиотек
+- `docs/BLE_CONNECTION.md` — Beta-логика запоминания часов и восстановления Bluetooth
 
 Существующие заметки, которые тоже нужно учитывать:
 

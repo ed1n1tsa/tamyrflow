@@ -46,6 +46,7 @@ struct AppSettingsView: View {
                         #if TAMYRFLOW_BETA
                         sectionTitle(L10n.BetaTest.section)
                         betaTestingCard
+                        betaBluetoothCard
                         #endif
                     }
                     .padding(.horizontal, ProfileTheme.contentInset)
@@ -123,6 +124,30 @@ struct AppSettingsView: View {
                         .font(AppFont.interBold(15))
                         .foregroundStyle(.white)
                     Text(L10n.BetaTest.shareSub)
+                        .font(AppFont.interBold(12))
+                        .foregroundStyle(ProfileTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+            .padding(14)
+            .profileCard()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var betaBluetoothCard: some View {
+        ShareLink(item: vm.bleService.bluetoothLinkReport()) {
+            HStack(spacing: 12) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .foregroundStyle(ProfileTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(ProfileTheme.accent.opacity(0.16)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.BetaTest.bleReport)
+                        .font(AppFont.interBold(15))
+                        .foregroundStyle(.white)
+                    Text(L10n.BetaTest.bleReportSub)
                         .font(AppFont.interBold(12))
                         .foregroundStyle(ProfileTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)

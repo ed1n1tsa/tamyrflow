@@ -423,6 +423,8 @@ enum L10n {
         static var section: String { tr("beta_test_section") }
         static var share: String { tr("beta_test_share") }
         static var shareSub: String { tr("beta_test_share_sub") }
+        static var bleReport: String { tr("beta_test_ble_report") }
+        static var bleReportSub: String { tr("beta_test_ble_report_sub") }
     }
     #endif
 
@@ -585,6 +587,18 @@ enum L10n {
         static var sleepSub: String { tr("hub_sleep_sub") }
         static var vitals: String { tr("hub_vitals") }
         static var vitalsSub: String { tr("hub_vitals_sub") }
+    }
+
+    enum Link {
+        static var bluetoothOff: String { tr("link_bluetooth_off") }
+        static var unbound: String { tr("link_unbound") }
+        static var searching: String { tr("link_searching") }
+        static var connecting: String { tr("link_connecting") }
+        static var authorizing: String { tr("link_authorizing") }
+        static var connected: String { tr("link_connected") }
+        static var recovering: String { tr("link_recovering") }
+        static var userDisconnected: String { tr("link_user_disconnected") }
+        static var failed: String { tr("link_failed") }
     }
 
     enum Conn {
@@ -760,6 +774,13 @@ enum L10n {
         static var screenTitle: String { tr("watch_screen_title") }
         static var connect: String { tr("watch_connect") }
         static var disconnect: String { tr("watch_disconnect") }
+        static var forget: String { tr("watch_forget") }
+        static var forgetConfirm: String { tr("watch_forget_confirm") }
+        static var forgetConfirmBody: String { tr("watch_forget_confirm_body") }
+        static var forgetAction: String { tr("watch_forget_action") }
+        static var cancel: String { tr("watch_cancel") }
+        static var autoConnect: String { tr("watch_auto_connect") }
+        static var autoConnectSub: String { tr("watch_auto_connect_sub") }
         static var lastSync: String { tr("watch_last_sync") }
         static var battery: String { tr("watch_battery") }
         static var todayTime: String { tr("watch_today_time") }

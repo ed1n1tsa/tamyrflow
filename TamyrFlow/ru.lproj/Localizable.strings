@@ -929,3 +929,22 @@
 "beta_test_section" = "Тестирование";
 "beta_test_share" = "Поделиться отчётом";
 "beta_test_share_sub" = "Отчёт без показателей сна, адресов и персональных данных";
+
+"link_bluetooth_off" = "Bluetooth выключен";
+"link_unbound" = "Устройство не привязано";
+"link_searching" = "Поиск сохранённых часов";
+"link_connecting" = "Подключение";
+"link_authorizing" = "Авторизация";
+"link_connected" = "Подключено";
+"link_recovering" = "Восстановление соединения";
+"link_user_disconnected" = "Отключено пользователем";
+"link_failed" = "Ошибка подключения";
+"watch_forget" = "Забыть устройство";
+"watch_forget_confirm" = "Забыть эти часы?";
+"watch_forget_confirm_body" = "Часы будут отключены, сохранённая привязка будет удалена.";
+"watch_forget_action" = "Забыть";
+"watch_cancel" = "Отмена";
+"watch_auto_connect" = "Автоматическое подключение";
+"watch_auto_connect_sub" = "Подключать сохранённые часы без повторного поиска";
+"beta_test_ble_report" = "Отчёт состояния Bluetooth";
+"beta_test_ble_report_sub" = "Состояние подключения без адресов, паролей и персональных данных";

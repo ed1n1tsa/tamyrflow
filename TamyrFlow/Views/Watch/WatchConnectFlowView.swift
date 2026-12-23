@@ -13,8 +13,7 @@ struct WatchConnectFlowView: View {
     @State private var permissionBusy = false
 
     private var isLinked: Bool {
-        vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        vm.bleService.isWatchSessionReady
     }
 
     var body: some View {

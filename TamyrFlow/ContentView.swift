@@ -65,6 +65,9 @@ struct ContentView: View {
                 .tint(AppTheme.accent)
                 .task {
                     vm.attachAuth(auth)
+                    #if TAMYRFLOW_BETA
+                    vm.bleService.bindSignedInUser(auth.session?.user.id.uuidString)
+                    #endif
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     await vm.performLaunchWatchSyncIfPossible(auth: auth)
                     syncBandPersonalFromProfile()
@@ -72,6 +75,9 @@ struct ContentView: View {
                 .onAppear {
                     vm.attachAuth(auth)
                     vm.bleService.configureSDKIfNeeded()
+                    #if TAMYRFLOW_BETA
+                    vm.bleService.bindSignedInUser(auth.session?.user.id.uuidString)
+                    #endif
                     vm.handleAppSceneActive(scenePhase == .active)
                 }
                 .onChange(of: scenePhase) { _, phase in
@@ -81,6 +87,24 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
+        #if TAMYRFLOW_BETA
+        .onChange(of: auth.isBootstrapping) { _, bootstrapping in
+            guard !bootstrapping else { return }
+            if let userID = auth.session?.user.id.uuidString {
+                vm.bleService.bindSignedInUser(userID)
+            } else {
+                vm.bleService.handleSignedOut()
+            }
+        }
+        .onChange(of: auth.session?.user.id) { _, userID in
+            guard !auth.isBootstrapping else { return }
+            if let userID {
+                vm.bleService.bindSignedInUser(userID.uuidString)
+            } else {
+                vm.bleService.handleSignedOut()
+            }
+        }
+        #endif
         .animation(.easeInOut(duration: 0.3), value: auth.isAuthenticated)
         .animation(.easeInOut(duration: 0.3), value: auth.needsProfileSetup)
         .animation(.easeInOut(duration: 0.3), value: auth.isBootstrapping)

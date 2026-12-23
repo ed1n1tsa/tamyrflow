@@ -929,3 +929,22 @@
 "beta_test_section" = "Тестілеу";
 "beta_test_share" = "Есеппен бөлісу";
 "beta_test_share_sub" = "Ұйқы көрсеткіштері, мекенжайлар және жеке деректер жоқ есеп";
+
+"link_bluetooth_off" = "Bluetooth өшірулі";
+"link_unbound" = "Құрылғы байланыстырылмаған";
+"link_searching" = "Сақталған сағатты іздеу";
+"link_connecting" = "Қосылу";
+"link_authorizing" = "Авторизация";
+"link_connected" = "Қосылған";
+"link_recovering" = "Байланысты қалпына келтіру";
+"link_user_disconnected" = "Пайдаланушы ажыратты";
+"link_failed" = "Қосылу қатесі";
+"watch_forget" = "Құрылғыны ұмыту";
+"watch_forget_confirm" = "Бұл сағатты ұмыту керек пе?";
+"watch_forget_confirm_body" = "Сағат ажыратылады және сақталған байланыс жойылады.";
+"watch_forget_action" = "Ұмыту";
+"watch_cancel" = "Бас тарту";
+"watch_auto_connect" = "Автоматты қосылу";
+"watch_auto_connect_sub" = "Сақталған сағатты қайта іздемей қосу";
+"beta_test_ble_report" = "Bluetooth күйінің есебі";
+"beta_test_ble_report_sub" = "Мекенжай, құпиясөз және жеке деректерсіз қосылу күйі";

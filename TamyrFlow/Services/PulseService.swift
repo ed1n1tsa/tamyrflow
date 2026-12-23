@@ -40,10 +40,7 @@ final class PulseService: ObservableObject {
     }
 
     var isWatchConnected: Bool {
-        switch ble.connectionStatus {
-        case .connected, .verified: return true
-        default: return false
-        }
+        ble.isWatchSessionReady
     }
 
     var lastMeasurement: PulseMeasurement? {

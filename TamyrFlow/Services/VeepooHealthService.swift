@@ -92,7 +92,11 @@ final class VeepooHealthService: ObservableObject {
     var isConnected: Bool {
         guard bleService.isSDKConfigured else { return false }
         guard let central = VPBleCentralManage.sharedBleManager() else { return false }
+        #if TAMYRFLOW_BETA
+        return central.isConnected && bleService.isWatchSessionReady
+        #else
         return central.isConnected
+        #endif
     }
 
     var supportsECG: Bool {

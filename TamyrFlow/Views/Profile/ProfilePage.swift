@@ -26,6 +26,26 @@ struct ProfilePage: View {
 
     private var profile: UserProfile? { auth.profile }
 
+    private var profileWatchStatus: String {
+        #if TAMYRFLOW_BETA
+        vm.bleService.linkStatusLabel
+        #else
+        vm.bleService.isWatchSessionReady ? L10n.Profile.connected : L10n.Profile.disconnected
+        #endif
+    }
+
+    private var profileWatchName: String {
+        if let name = vm.bleService.connectedDevice?.deviceName, !name.isEmpty {
+            return name
+        }
+        #if TAMYRFLOW_BETA
+        if !vm.bleService.pairedDeviceName.isEmpty {
+            return vm.bleService.pairedDeviceName
+        }
+        #endif
+        return "SyncWatch Pro"
+    }
+
     init(selectedTab: Binding<MainTab>, auth: AuthService) {
         _selectedTab = selectedTab
         _goalsService = StateObject(wrappedValue: GoalsService(auth: auth))
@@ -300,8 +320,7 @@ struct ProfilePage: View {
     }
 
     private var watchCard: some View {
-        let connected = vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        let connected = vm.bleService.isWatchSessionReady
         let battery = vm.bleService.batteryInfo.map(\.battery)
 
         return Button {
@@ -317,7 +336,7 @@ struct ProfilePage: View {
                     Text(L10n.Profile.myWatch)
                         .font(AppFont.interBold(12))
                         .foregroundStyle(ProfileTheme.muted)
-                    Text(vm.bleService.connectedDevice?.deviceName ?? "SyncWatch Pro")
+                    Text(profileWatchName)
                         .font(AppFont.interBold(16))
                         .foregroundStyle(.white)
 
@@ -326,7 +345,7 @@ struct ProfilePage: View {
                             Circle()
                                 .fill(connected ? ProfileTheme.connected : AppTheme.danger)
                                 .frame(width: 8, height: 8)
-                            Text(connected ? L10n.Profile.connected : L10n.Profile.disconnected)
+                            Text(profileWatchStatus)
                                 .font(AppFont.interBold(12))
                                 .foregroundStyle(.white.opacity(0.85))
                         }

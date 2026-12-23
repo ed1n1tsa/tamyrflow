@@ -19,10 +19,7 @@ struct DashboardPage: View {
     }
 
     private var isWatchConnected: Bool {
-        switch vm.bleService.connectionStatus {
-        case .connected, .verified: return true
-        default: return false
-        }
+        vm.bleService.isWatchSessionReady
     }
 
     var body: some View {
@@ -160,7 +157,7 @@ struct DashboardPage: View {
                 Text(L10n.Home.watchDisconnected)
                     .font(AppFont.interBold(16))
                     .foregroundStyle(.white)
-                Text(L10n.Home.watchDisconnectedBody)
+                Text(watchDisconnectedBody)
                     .font(AppFont.interBold(12))
                     .foregroundStyle(ProfileTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -585,6 +582,15 @@ struct DashboardPage: View {
     }
 
     // MARK: - Data helpers
+
+    private var watchDisconnectedBody: String {
+        #if TAMYRFLOW_BETA
+        if vm.bleService.hasSavedPairing {
+            return vm.bleService.linkStatusLabel
+        }
+        #endif
+        return L10n.Home.watchDisconnectedBody
+    }
 
     private var watchDisplayName: String {
         let name = vm.currentDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
