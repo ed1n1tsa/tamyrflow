@@ -88,7 +88,11 @@
 
 `veepooSDK_readSleepDataWithDayNumber` → `handleOneDayAllSleepData:` → `handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:` → `modelWithAccurateSleepData:dayNumber:sleepType:`.
 
-`TFAccurateSleepCrashGuard` подменяет эти методы и по умолчанию отбрасывает пакет. Глобально guard не снимается. Обработчики HRV, кислорода, daily, пятиминуток и температуры остаются закрытыми.
+`TFAccurateSleepCrashGuard` подменяет эти методы и по умолчанию отбрасывает пакет. Глобально guard не снимается. Обработчики HRV, кислорода и температуры остаются закрытыми.
+
+Сигнатура SDK `+handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:` по type encoding: `void`, объект, `NSInteger sleepTimes`, `NSInteger dayNumber`, объект `deviceMac`, `NSInteger sleepType`. `sleepTimes` нельзя объявлять как `id`: ARC сделает `objc_retain` числа.
+
+В Beta парсер сна не перехватывается. Вызывается оригинальный SDK. `-ObjC` уже восстановил методы `NSString(Time)`. На время синхронизации Beta по-прежнему открывает пятиминутные обработчики, чтобы AllData мог завершиться.
 
 Для контролируемого DEBUG-теста в `DebugObjC` guard может временно пропустить только путь accurate-sleep, и только если все методы `NSString(Time)` есть в runtime. После теста stubs снова закрываются. Обёртка `didUpdateValue` с `@try/@catch` остаётся.
 
@@ -233,7 +237,7 @@ A/B-тест на физическом iPhone 2026-12-23:
 
 Причина таймаута по бинарнику `VPPeripheralManage`: AllData стартует со сна, `readDeviceSleepDataComplete` вызывает `readOneDayFiveOriginalData`, а завершение пятиминутного этапа идёт только из `handleOneDayAllFiveMinuteData` или `handleOneDayDailyData`. Пока эти обработчики отбрасывались, `readDeviceFiveDataComplete` и `readDeviceAllDataComplete` не вызывались. На время контролируемой синхронизации эти два обработчика теперь пропускаются, чтобы AllData мог перейти дальше. Вне синхронизации они снова отбрасываются. Повторная проверка таймаута на устройстве ещё не выполнена.
 
-Конфигурация TestFlight: `Beta`, схема `TamyrFlow-Beta`, Archive = `Beta`. Флаги `TAMYRFLOW_BETA` и `-ObjC`. Версия Beta для следующей загрузки: `1.1.1` (10). Обычный `Release` остаётся сборкой 8 без `-ObjC`.
+Конфигурация TestFlight: `Beta`, схема `TamyrFlow-Beta`, Archive = `Beta`. Флаги `TAMYRFLOW_BETA` и `-ObjC`. Версия Beta для следующей загрузки: `1.1.1` (11). Обычный `Release` остаётся сборкой 8 без `-ObjC`.
 
 `-ObjC` подтягивает музыкальный код `DFUnits`: `DFAudioPlayer.o` использует `MPMediaQuery`, `MusicOfPhoneMode.o` использует `MPMediaItem`. Приложение эти API не вызывает. Для Beta в итоговый Info.plist добавлен `NSAppleMusicUsageDescription`. Разрешение программно не запрашивается. В VeepooBleSDK и JieLi-библиотеках MediaPlayer не найден.
 

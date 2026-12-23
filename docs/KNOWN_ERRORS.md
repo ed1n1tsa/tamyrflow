@@ -255,3 +255,15 @@
 - Как избежать повторения: после добавления `-ObjC` проверять privacy usage descriptions для API, которые есть в статических SDK, даже если приложение эти API само не вызывает.
 - Статус проверки: ошибка 90683 сообщена пользователем после обработки сборки 1.1.1 (9). Повторная загрузка сборки 10 агентом не выполнялась. `xcodebuild` недоступен.
 - Коммит или PR: PR #26
+
+## 2026-12-23 — Beta sleep sync: EXC_BAD_ACCESS в TFDropAccurateSleepData
+
+- Дата: 2026-12-23
+- Название: wrong sleepTimes type in crash guard stub
+- Файл и место: `TamyrFlow/Support/TFAccurateSleepCrashGuard.m`, `TFDropAccurateSleepData`
+- Текст ошибки: TestFlight 1.1.1 (10), ET488, синхронизация сна. `EXC_BAD_ACCESS (SIGSEGV)`, `KERN_INVALID_ADDRESS at 0x0000000000000004`. Стек: `objc_retain_x20` ← `TFDropAccurateSleepData` ← `handleOneDayAllSleepData:` ← `TFForwardOneDayPacket` ← `didUpdateValue` ← `TFSafeDidUpdateManage`.
+- Причина: в бинарнике SDK метод `+handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:` имеет кодировку `v56@0:8@16q24q32@40q48`. `sleepTimes` — `NSInteger`, не объект. Stub объявлял второй аргумент как `id`. ARC делал `objc_retain` целого числа. Адрес `0x4` совпадает с числовым аргументом, переданным как объект. Это не повтор ошибки `NSString year/hour`.
+- Исправление: сигнатура stub и IMP приведены к `NSInteger sleepTimes`. В Beta перехват парсера сна снят: вызывается оригинальный SDK, потому что `-ObjC` уже вернул методы `NSString(Time)`. Остальные защиты сохранены. `@try/@catch` для SIGSEGV не используется. Версия Beta: `1.1.1` (11). Release не менялся.
+- Как избежать повторения: перед swizzle сверять `method_getTypeEncoding` с сигнатурой stub. Имя `sleepTimes:` не означает объектный аргумент.
+- Статус проверки: crash log получен от клиента. Исправление на часах с записями сна ещё не проверялось. `xcodebuild` недоступен.
+- Коммит или PR: PR #26
