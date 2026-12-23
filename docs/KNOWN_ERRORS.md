@@ -291,3 +291,15 @@
 - Как избежать повторения: не принимать `verified` без проверки пользователя и peripheral UUID. Не путать `VPDeviceConnectState` с `DeviceConnectState`: в callback менеджера `3` — успех пароля, `4` — ошибка пароля.
 - Статус проверки: замечания ревью сверены с `VPPublicDefine.h`. Сборка и проверка на iPhone не выполнялись. `xcodebuild` недоступен.
 - Коммит или PR: PR #27
+
+## 2026-12-23 — Beta: `session.user` без import Auth
+
+- Дата: 2026-12-23
+- Название: Property `user` / `id` is not available due to missing import of defining module `Auth`
+- Файл и место: `TamyrFlow/ContentView.swift`, обращения `auth.session?.user.id`
+- Текст ошибки: `Property 'id' is not available due to missing import of defining module 'Auth'`. `Property 'user' is not available due to missing import of defining module 'Auth'`. Пользователь сообщил 10 таких ошибок при сборке Beta 1.1.1 (12) в Xcode.
+- Причина: `Session.user` и `User.id` объявлены в модуле `Auth`. `ContentView` читает их, чтобы привязать часы к текущему пользователю, но импортировал только `SwiftUI`. В проекте экраны, которые читают `auth.session?.user`, уже импортируют `Auth`, например `ProfilePage`.
+- Исправление: в `ContentView.swift` добавлен `import Auth`. Логика авторизации, автоподключения и привязки не менялась. Версия Beta остаётся `1.1.1` (12).
+- Как избежать повторения: если файл обращается к `session.user`, `user.id` или `user.email`, добавить `import Auth`. Одного `import Supabase` в другом файле недостаточно: свойства видны только там, где импортирован модуль, который их объявляет.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. Повторная компиляция агентом не выполнялась. `xcodebuild` недоступен.
+- Коммит или PR: PR #27, ветка `cursor/ble-persistent-link-5c00`

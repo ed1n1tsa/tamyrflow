@@ -5,6 +5,7 @@
 //  Created by Macbook on 21.03.2026.
 //
 
+import Auth
 import SwiftUI
 
 struct ContentView: View {
