@@ -80,7 +80,9 @@
 
 Ранее это записывалось как unrecognized selector. Уточнение 2026-12-23: в самом SDK есть категория `NSString(Time)` в `NSString+Time.o` с методами `year`, `month`, `day`, `hour`, `minute`. Если категория попала в бинарник приложения, вызов `[строка year]` законен. Crash log всё равно показывает получателя `NSString`. Не доказано, была ли категория загружена в той сборке. Нельзя добавлять свои методы `year`/`hour` к `NSString`: они уже есть в SDK, дубль даст конфликт категорий.
 
-Линкуемый `VeepooBleSDK.framework/VeepooBleSDK` — static archive (`ar`), не dylib. Категории статической библиотеки линкер подключает только если объект уже нужен или задан `-ObjC` / `-all_load`. В target TamyrFlow `OTHER_LDFLAGS` нет, `-ObjC` не задан. Официальный demo `VeepooBleSDKDemo` задаёт `-ObjC`. Это подтверждённое отличие интеграции. Что именно отсутствие `-ObjC` вызвало прошлый вылет, на устройстве ещё не воспроизведено.
+Линкуемый `VeepooBleSDK.framework/VeepooBleSDK` — static archive (`ar`), не dylib. Категории статической библиотеки линкер подключает только если объект уже нужен или задан `-ObjC` / `-all_load`. В конфигурациях `Debug` и `Release` у target TamyrFlow `OTHER_LDFLAGS` нет, `-ObjC` не задан. Конфигурация `DebugObjC` добавляет `-ObjC`. Официальный demo `VeepooBleSDKDemo` задаёт `-ObjC`. Это подтверждённое отличие интеграции. Что именно отсутствие `-ObjC` вызвало прошлый вылет, на устройстве ещё не воспроизведено.
+
+В линкуемом архиве `2.2.69.15` объект `NSString+Time.o` содержит категорию `NSString(Time)` с методами `year`, `month`, `day`, `hour`, `minute`, `changeTimeToMinute`, `differentValueWithOtherTime:`, `convertHexData`. Другие категории `NSString` в том же архиве: `NSString(Attribute)` и `NSString(Local)`.
 
 Цепочка чтения сна с часов:
 
@@ -198,13 +200,31 @@ TamyrFlow отключил AllData и stub-ит разбор accurate-sleep. П�
 Безопасный следующий шаг: сначала доказать runtime-наличие методов `NSString(Time)`. DEBUG-диагностика проверяет селекторы через `respondsToSelector` и `class_getInstanceMethod` и сами `year`/`hour` не вызывает.
 
 Конфигурации:
-- `Debug` — без `-ObjC`.
-- `DebugObjC` — только DEBUG, `OTHER_LDFLAGS = ($(inherited), -ObjC)`.
+- `Debug` — без `-ObjC`. Это сборка A.
+- `DebugObjC` — только DEBUG, `OTHER_LDFLAGS = ($(inherited), -ObjC)`. Это сборка B. Остальные флаги target совпадают с `Debug`.
 - `Release` не менялся.
+
+Переключение в Xcode:
+1. Открыть проект и выбрать схему TamyrFlow.
+2. Product → Scheme → Edit Scheme.
+3. Слева выбрать Run.
+4. Вкладка Info, поле Build Configuration: сначала `Debug`, затем отдельно `DebugObjC`.
+5. После смены конфигурации сделать Product → Clean Build Folder и снова запустить на iPhone.
+6. Если `DebugObjC` нет в списке, закрыть и снова открыть проект.
+7. После проверки вернуть Build Configuration в `Debug`. `Release` не выбирать для этой проверки и не менять.
 
 Пока runtime-проверка не показала разницу между `Debug` и `DebugObjC`, crash guard не снимать, AllData и чтение сна не запускать, SDK не обновлять.
 
-`-ObjC` подтягивает все Objective-C члены статических библиотек. Среди просмотренных архивов категория `NSString(Time)` найдена только в VeepooBleSDK. У MJExtension категория `NSString` использует префикс `mj_`. Полная проверка duplicate symbols без линковки в Xcode не выполнялась. Уже известный дубль классов JL_BLEKit / JLDialUnit по-прежнему обходится через `JL_BLEKit_NoDup.a`.
+`-ObjC` подтягивает все Objective-C члены статических библиотек. Статические архивы в линковке TamyrFlow: `VeepooBleSDK`, `JL_BLEKit_NoDup.a`, `DFUnits`. `JLDialUnit`, `ABParTool`, `GRDFUSDK` и `ZipZap` — динамические framework. FMDB и MJExtension собираются из исходников target, поэтому `-ObjC` их состав не меняет.
+
+Проверка символов без линковки Xcode, по определённым `_OBJC_CLASS_$_` в этих бинарниках:
+- категория `NSString(Time)` найдена только в VeepooBleSDK;
+- пересечений определённых ObjC-классов между `VeepooBleSDK`, `JL_BLEKit_NoDup.a` и `DFUnits` не найдено;
+- у FMDB категории `NSString` нет;
+- у MJExtension методы категории `NSString` имеют префикс `mj_`; устаревшие имена без префикса не совпадают с селекторами `NSString(Time)`;
+- уже известный дубль классов JL_BLEKit / JLDialUnit по-прежнему обходится через `JL_BLEKit_NoDup.a`.
+
+Фактическая линковка `DebugObjC` в Xcode на машине агента не выполнялась. Если сборка B остановится на duplicate symbol, сохранить текст ошибки линковщика.
 
 ## Supabase
 

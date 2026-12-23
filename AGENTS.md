@@ -46,4 +46,4 @@
 
 Линкуемый VeepooBleSDK — static archive версии `2.2.69.15`. Не путать с копией `Framework/VeepooBleSDK.framework` версии `2.0.42.15`. Не добавлять свои категории `year`/`hour` к `NSString`: они уже есть в `NSString+Time` внутри SDK. Не обновлять SDK до официальной `2.2.121.15` без отдельной проверки. Перед любым изменением линковки читать `docs/SDK_NOTES.md`.
 
-Для проверки `-ObjC` использовать конфигурацию `DebugObjC`. Конфигурацию `Release` не менять. Наличие методов проверять через `respondsToSelector` и `class_getInstanceMethod`, не вызывая `year`/`hour`.
+Для проверки `-ObjC` использовать конфигурацию `DebugObjC`. Конфигурацию `Release` не менять. Наличие методов проверять через `respondsToSelector` и `class_getInstanceMethod`, не вызывая `year`/`hour`. Переключение конфигураций описано в `docs/SDK_NOTES.md`.
