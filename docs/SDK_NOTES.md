@@ -227,7 +227,13 @@ A/B-тест на физическом iPhone 2026-12-23:
 - Реальная реализация есть у `VPPeripheralAddManage`. TamyrFlow этот менеджер не назначает. Входящие пакеты получает назначенный `peripheralManage`.
 - На `VPPeripheralManage` чтение сна с часов начинается из `veepooSdkStartReadDeviceAllData`: он вызывает внутренний `readOneDaySleepData`. После сна `readDeviceSleepDataComplete` переходит к `readOneDayFiveOriginalData`, то есть AllData продолжает другие показатели.
 
-Пользователь подтвердил контролируемый AllData-тест в `DebugObjC`. Crash guard глобально не снимать, обработчики HRV и других day-dump не разблокировать, SDK не обновлять, `Release` не менять. Чтение не запускать при подключении.
+Пользователь подтвердил контролируемый AllData-тест в `DebugObjC`. Crash guard глобально не снимать. Обработчики HRV, кислорода и температуры остаются закрытыми. SDK не обновлять, `Release` не менять. Чтение не запускать при подключении.
+
+Проверка на ET488 2026-12-23: `DebugObjC` собрался, все 8 методов `NSString(Time)` доступны, AllData запустился без вылета, через 60 секунд был таймаут, записей сна не было, потому что тестировщик не спал в часах. Таймаут этим не считается решённым.
+
+Причина таймаута по бинарнику `VPPeripheralManage`: AllData стартует со сна, `readDeviceSleepDataComplete` вызывает `readOneDayFiveOriginalData`, а завершение пятиминутного этапа идёт только из `handleOneDayAllFiveMinuteData` или `handleOneDayDailyData`. Пока эти обработчики отбрасывались, `readDeviceFiveDataComplete` и `readDeviceAllDataComplete` не вызывались. На время контролируемой синхронизации эти два обработчика теперь пропускаются, чтобы AllData мог перейти дальше. Вне синхронизации они снова отбрасываются. Повторная проверка таймаута на устройстве ещё не выполнена.
+
+Конфигурация TestFlight: `Beta`, схема `TamyrFlow-Beta`, Archive = `Beta`. Флаги `TAMYRFLOW_BETA` и `-ObjC`. Номер сборки Beta = 9, потому что в проекте был 8, а App Store Connect из этой среды недоступен. Обычный `Release` остаётся сборкой 8 без `-ObjC`.
 
 `-ObjC` подтягивает все Objective-C члены статических библиотек. Статические архивы в линковке TamyrFlow: `VeepooBleSDK`, `JL_BLEKit_NoDup.a`, `DFUnits`. `JLDialUnit`, `ABParTool`, `GRDFUSDK` и `ZipZap` — динамические framework. FMDB и MJExtension собираются из исходников target, поэтому `-ObjC` их состав не меняет.
 

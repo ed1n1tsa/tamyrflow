@@ -32,6 +32,9 @@ final class BluetoothViewModel: ObservableObject {
         WatchCapabilityDiagnostics.shared.attach(bleService: resolvedBleService)
         WatchSleepDiagnostics.shared.attach(bleService: resolvedBleService)
         #endif
+        #if DEBUG || TAMYRFLOW_BETA
+        BetaSleepSyncService.shared.attach(bleService: resolvedBleService)
+        #endif
 
         resolvedBleService.$connectionStatus
             .removeDuplicates()

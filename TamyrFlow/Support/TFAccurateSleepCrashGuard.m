@@ -38,6 +38,8 @@ static TFAccurateSleepFactoryIMP TFOriginalAccurateSleepModelFactory = NULL;
 static TFAccurateSleepDataIMP TFOriginalAccurateSleepData = NULL;
 static TFAccurateModelIMP TFOriginalAccurateModel = NULL;
 static TFOneDaySleepIMP TFOriginalHandleOneDayAllSleepData = NULL;
+static TFOneDaySleepIMP TFOriginalHandleOneDayAllFiveMinuteData = NULL;
+static TFOneDaySleepIMP TFOriginalHandleOneDayDailyData = NULL;
 
 static atomic_bool TFControlledParseActive = false;
 
@@ -83,8 +85,10 @@ BOOL TFBeginControlledAccurateSleepParse(void) {
     if (TFOriginalAccurateSleepModelFactory == NULL ||
         TFOriginalAccurateSleepData == NULL ||
         TFOriginalAccurateModel == NULL ||
-        TFOriginalHandleOneDayAllSleepData == NULL) {
-        NSLog(@"[TamyrFlow] controlled sleep parse refused: original sleep implementations missing");
+        TFOriginalHandleOneDayAllSleepData == NULL ||
+        TFOriginalHandleOneDayAllFiveMinuteData == NULL ||
+        TFOriginalHandleOneDayDailyData == NULL) {
+        NSLog(@"[TamyrFlow] controlled sleep parse refused: original AllData stage implementations missing");
         return NO;
     }
     atomic_store(&TFControlledParseActive, true);
@@ -125,13 +129,14 @@ static void TFDropPacket(id self, SEL _cmd, id arg) {
     NSLog(@"[TamyrFlow] dropped Veepoo day-dump (%@) on %@", NSStringFromSelector(_cmd), NSStringFromClass([self class]));
 }
 
-static void TFGateOneDayAllSleepData(id self, SEL _cmd, id arg) {
-    if (TFShouldForwardAccurateSleepParse() && TFOriginalHandleOneDayAllSleepData) {
+static void TFForwardOneDayPacket(id self, SEL _cmd, id arg, TFOneDaySleepIMP original, NSString *label) {
+    if (TFShouldForwardAccurateSleepParse() && original) {
         @try {
-            TFOriginalHandleOneDayAllSleepData(self, _cmd, arg);
+            original(self, _cmd, arg);
         } @catch (NSException *exception) {
             NSLog(
-                @"[TamyrFlow] controlled handleOneDayAllSleepData exception: %@ — %@",
+                @"[TamyrFlow] controlled %@ exception: %@ — %@",
+                label,
                 exception.name,
                 exception.reason ?: @""
             );
@@ -139,6 +144,21 @@ static void TFGateOneDayAllSleepData(id self, SEL _cmd, id arg) {
         return;
     }
     TFDropPacket(self, _cmd, arg);
+}
+
+static void TFGateOneDayAllSleepData(id self, SEL _cmd, id arg) {
+    TFForwardOneDayPacket(self, _cmd, arg, TFOriginalHandleOneDayAllSleepData, @"handleOneDayAllSleepData");
+}
+
+/// Dropping these handlers stops AllData after sleep: the SDK advances only from
+/// handleOneDayAllFiveMinuteData / handleOneDayDailyData to readDeviceFiveDataComplete.
+/// Forward them only while the controlled parse gate is open. HRV stays dropped.
+static void TFGateOneDayAllFiveMinuteData(id self, SEL _cmd, id arg) {
+    TFForwardOneDayPacket(self, _cmd, arg, TFOriginalHandleOneDayAllFiveMinuteData, @"handleOneDayAllFiveMinuteData");
+}
+
+static void TFGateOneDayDailyData(id self, SEL _cmd, id arg) {
+    TFForwardOneDayPacket(self, _cmd, arg, TFOriginalHandleOneDayDailyData, @"handleOneDayDailyData");
 }
 
 static void TFDropAccurateSleepData(id self, SEL _cmd, id data, id times, NSInteger day, id mac, NSInteger type) {
@@ -303,8 +323,24 @@ void TFInstallAccurateSleepCrashGuard(void) {
         }
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayHRVData:"));
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayOxygenData:"));
-        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayDailyData:"));
-        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayAllFiveMinuteData:"));
+        previous = NULL;
+        if (TFReplaceInstanceIMP(
+            manageClass,
+            NSSelectorFromString(@"handleOneDayDailyData:"),
+            (IMP)TFGateOneDayDailyData,
+            &previous
+        )) {
+            TFOriginalHandleOneDayDailyData = (TFOneDaySleepIMP)previous;
+        }
+        previous = NULL;
+        if (TFReplaceInstanceIMP(
+            manageClass,
+            NSSelectorFromString(@"handleOneDayAllFiveMinuteData:"),
+            (IMP)TFGateOneDayAllFiveMinuteData,
+            &previous
+        )) {
+            TFOriginalHandleOneDayAllFiveMinuteData = (TFOneDaySleepIMP)previous;
+        }
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayTemperatureData:"));
 
         Class addManageClass = NSClassFromString(@"VPPeripheralAddManage");

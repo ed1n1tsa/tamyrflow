@@ -11,6 +11,10 @@ struct IndicatorsPageView: View {
     @State private var showCalendar = false
     @State private var calendarDate = Date()
     @State private var detailKind: IndicatorKind?
+    #if TAMYRFLOW_BETA
+    @State private var showSleep = false
+    @ObservedObject private var sleepSync = BetaSleepSyncService.shared
+    #endif
     @State private var errorAlert: String?
     @State private var showNotifications = false
 
@@ -40,6 +44,15 @@ struct IndicatorsPageView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+
+                            #if TAMYRFLOW_BETA
+                            Button {
+                                showSleep = true
+                            } label: {
+                                sleepCard
+                            }
+                            .buttonStyle(.plain)
+                            #endif
                         }
                         .padding(.top, 2)
                     }
@@ -52,12 +65,22 @@ struct IndicatorsPageView: View {
             .navigationDestination(item: $detailKind) { kind in
                 detailDestination(for: kind)
             }
+            #if TAMYRFLOW_BETA
+            .navigationDestination(isPresented: $showSleep) {
+                SleepMetricPageView()
+            }
+            #endif
             .navigationDestination(isPresented: $showNotifications) {
                 NotificationsPage()
             }
         }
         .id(language.code)
-        .task { await service.refresh() }
+        .task {
+            await service.refresh()
+            #if TAMYRFLOW_BETA
+            sleepSync.loadSelectedDateFromDatabase()
+            #endif
+        }
         .onChange(of: isActive) { _, active in
             guard active else { return }
             Task { await service.refresh() }
@@ -106,6 +129,22 @@ struct IndicatorsPageView: View {
             Text(errorAlert ?? "")
         }
     }
+
+    #if TAMYRFLOW_BETA
+    private var sleepCard: some View {
+        let minutes = sleepSync.snapshot.segments.compactMap(\.totalMinutes).reduce(0, +)
+        let hasData = !sleepSync.snapshot.segments.isEmpty && minutes > 0
+        return IndicatorCardView(
+            card: IndicatorCardModel(
+                kind: .sleep,
+                primaryValue: hasData ? Double(minutes) : nil,
+                secondaryValue: nil,
+                trendPercent: nil,
+                series: []
+            )
+        )
+    }
+    #endif
 
     // MARK: - Header
 

@@ -1,8 +1,8 @@
-#if DEBUG
+#if DEBUG || TAMYRFLOW_BETA
 import Foundation
 import ObjectiveC
 
-/// DEBUG-only runtime probe for Veepoo `NSString(Time)`.
+/// Runtime probe for Veepoo `NSString(Time)`.
 /// Checks selector presence only. Does not invoke `year` / `hour` or other category methods.
 enum SDKRuntimeDiagnostics {
     struct MethodCheck: Equatable {
@@ -43,7 +43,10 @@ enum SDKRuntimeDiagnostics {
                 classGetInstanceMethod: class_getInstanceMethod(NSString.self, selector) != nil
             )
         }
-        #if TAMYRFLOW_OBJC
+        #if TAMYRFLOW_BETA
+        let objc = true
+        let config = "Beta"
+        #elseif TAMYRFLOW_OBJC
         let objc = true
         let config = "DebugObjC"
         #else
