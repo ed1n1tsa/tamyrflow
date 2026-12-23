@@ -243,3 +243,15 @@
 - Как избежать повторения: не считать отбрасывание `handleOneDayAllFiveMinuteData` безопасным для завершения AllData. Не объявлять таймаут исправленным без повторной проверки на часах.
 - Статус проверки: таймаут подтверждён пользователем на iPhone. Исправление перехода этапов на устройстве ещё не проверялось. `xcodebuild` в среде агента недоступен.
 - Коммит или PR: PR #26
+
+## 2026-12-23 — App Store Connect 90683: нет NSAppleMusicUsageDescription
+
+- Дата: 2026-12-23
+- Название: Missing purpose string NSAppleMusicUsageDescription
+- Файл и место: итоговый Info.plist Beta; источник API — `DFUnits.framework`, объекты `DFAudioPlayer.o` и `MusicOfPhoneMode.o`
+- Текст ошибки: `90683: Missing purpose string in Info.plist. Missing Info.plist key NSAppleMusicUsageDescription.`
+- Причина: линкуемый `DFUnits` — static archive. `DFAudioPlayer` вызывает `MPMediaQuery`, `MusicOfPhoneMode` использует `MPMediaItem`. TamyrFlow эти классы не вызывает и разрешение не запрашивает. Флаг `-ObjC` в Beta подтягивает все Objective-C объекты `DFUnits`, поэтому App Store Connect видит обращение к MediaPlayer. В `VeepooBleSDK`, `JL_BLEKit_NoDup.a`, `JLDialUnit`, `ABParTool`, `GRDFUSDK` и `ZipZap` обращений к MediaPlayer не найдено.
+- Исправление: только в конфигурации Beta добавлен `INFOPLIST_KEY_NSAppleMusicUsageDescription`. Программный запрос доступа не добавлялся. Версия Beta: `1.1.1` (10). Обычный Release не менялся, `-ObjC` сохранён.
+- Как избежать повторения: после добавления `-ObjC` проверять privacy usage descriptions для API, которые есть в статических SDK, даже если приложение эти API само не вызывает.
+- Статус проверки: ошибка 90683 сообщена пользователем после обработки сборки 1.1.1 (9). Повторная загрузка сборки 10 агентом не выполнялась. `xcodebuild` недоступен.
+- Коммит или PR: PR #26
