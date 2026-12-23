@@ -57,6 +57,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
     private weak var bleService: BleService?
     private var cancellables = Set<AnyCancellable>()
     private var refreshTask: Task<Void, Never>?
+    private var refreshGeneration = 0
     private let logPrefix = "[TAMYRFLOW_DIAGNOSTICS]"
 
     private init() {}
@@ -72,21 +73,32 @@ final class WatchCapabilityDiagnostics: ObservableObject {
                 switch status {
                 case .verified:
                     self.refreshTask?.cancel()
-                    self.refreshTask = Task { await self.refresh() }
-                case .disconnected, .failed, .timeout:
+                    self.refreshGeneration += 1
+                    let generation = self.refreshGeneration
+                    self.refreshTask = Task { await self.refresh(generation: generation) }
+                case .connecting, .connected, .disconnected, .failed, .timeout:
                     self.refreshTask?.cancel()
+                    self.refreshGeneration += 1
+                    self.isRefreshing = false
                     self.publishDisconnected()
-                default:
-                    break
                 }
             }
             .store(in: &cancellables)
     }
 
     func refresh() async {
-        guard !isRefreshing else { return }
+        refreshGeneration += 1
+        await refresh(generation: refreshGeneration)
+    }
+
+    private func refresh(generation: Int) async {
+        guard generation == refreshGeneration else { return }
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer {
+            if generation == refreshGeneration {
+                isRefreshing = false
+            }
+        }
 
         guard let ble = bleService, ble.isSDKConfigured else {
             publishUnavailable(reason: "sdk_not_configured")
@@ -99,7 +111,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
 
         // Let verify settle; do not issue AllData / sleep / HRV reads.
         try? await Task.sleep(nanoseconds: 1_200_000_000)
-        guard !Task.isCancelled else { return }
+        guard generation == refreshGeneration, !Task.isCancelled else { return }
         guard ble.connectionStatus == .verified else {
             publishDisconnected()
             return
@@ -107,6 +119,11 @@ final class WatchCapabilityDiagnostics: ObservableObject {
 
         let liveModel = ble.connectedDevice ?? model
         let auto = await readAutoMonitSwitchInfo()
+        guard generation == refreshGeneration, !Task.isCancelled else { return }
+        guard ble.connectionStatus == .verified else {
+            publishDisconnected()
+            return
+        }
         let snap = buildSnapshot(model: liveModel, auto: auto)
         snapshot = snap
         log(snap)
@@ -130,50 +147,67 @@ final class WatchCapabilityDiagnostics: ObservableObject {
         var note: String
     }
 
+    @MainActor
+    private final class AutoMonitResumeBox {
+        var finish: ((AutoMonitRead) -> Void)?
+        private var resumed = false
+
+        func resume(_ value: AutoMonitRead) {
+            guard !resumed else { return }
+            resumed = true
+            finish?(value)
+            finish = nil
+        }
+    }
+
     private func readAutoMonitSwitchInfo() async -> AutoMonitRead {
         guard let manager = VPPeripheralManage.shareVPPeripheralManager() else {
             return AutoMonitRead(status: .unknown, rows: [], note: "VPPeripheralManage недоступен")
         }
 
-        return await withCheckedContinuation { continuation in
-            var resumed = false
-            let finish: (AutoMonitRead) -> Void = { value in
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(returning: value)
-            }
+        let box = AutoMonitResumeBox()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                box.finish = { value in
+                    continuation.resume(returning: value)
+                }
 
-            let started = TFTryObjC {
-                manager.veepooSDKReadAutoMonitSwitchInfo { list in
-                    Task { @MainActor in
-                        let models = Self.autoMonitModels(from: list)
-                        if models.isEmpty {
-                            // Empty callback is ambiguous: SDK does not document empty == unsupported.
-                            finish(AutoMonitRead(
-                                status: .unknown,
-                                rows: [],
-                                note: "Ответ пустой — статус автомониторинга не определён"
-                            ))
-                        } else {
-                            let rows = models.map { Self.mapAutoMonit($0) }
-                            finish(AutoMonitRead(
-                                status: .supported,
-                                rows: rows,
-                                note: "Получен список veepooSDKReadAutoMonitSwitchInfo"
-                            ))
+                let started = TFTryObjC {
+                    manager.veepooSDKReadAutoMonitSwitchInfo { list in
+                        Task { @MainActor in
+                            let models = Self.autoMonitModels(from: list)
+                            if models.isEmpty {
+                                // Empty callback is ambiguous: SDK does not document empty == unsupported.
+                                box.resume(AutoMonitRead(
+                                    status: .unknown,
+                                    rows: [],
+                                    note: "Ответ пустой — статус автомониторинга не определён"
+                                ))
+                            } else {
+                                let rows = models.map { Self.mapAutoMonit($0) }
+                                box.resume(AutoMonitRead(
+                                    status: .supported,
+                                    rows: rows,
+                                    note: "Получен список veepooSDKReadAutoMonitSwitchInfo"
+                                ))
+                            }
                         }
                     }
                 }
-            }
 
-            if !started {
-                finish(AutoMonitRead(status: .unknown, rows: [], note: "Исключение при чтении автомониторинга"))
-                return
-            }
+                if !started {
+                    box.resume(AutoMonitRead(status: .unknown, rows: [], note: "Исключение при чтении автомониторинга"))
+                    return
+                }
 
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    box.resume(AutoMonitRead(status: .unknown, rows: [], note: "Таймаут чтения автомониторинга"))
+                }
+            }
+        } onCancel: {
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
-                finish(AutoMonitRead(status: .unknown, rows: [], note: "Таймаут чтения автомониторинга"))
+                box.resume(AutoMonitRead(status: .unknown, rows: [], note: "Чтение автомониторинга отменено"))
             }
         }
     }
@@ -226,8 +260,8 @@ final class WatchCapabilityDiagnostics: ObservableObject {
         return Snapshot(
             capturedAt: Date(),
             connectionReady: true,
-            modelName: nonEmpty(model.deviceName) ?? "—",
-            deviceVersion: nonEmpty(model.deviceVersion) ?? "—",
+            modelName: sanitized(model.deviceName) ?? "—",
+            deviceVersion: sanitized(model.deviceVersion) ?? "—",
             cpuTypeRaw: "\(cpu)",
             cpuTypeLabel: cpuTypeLabel(cpu),
             sleepTypeRaw: "\(sleepType)",
@@ -300,6 +334,13 @@ final class WatchCapabilityDiagnostics: ObservableObject {
     private func nonEmpty(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// SDK strings can contain line breaks; strip control characters before log/report output.
+    private func sanitized(_ value: String?) -> String? {
+        guard let raw = nonEmpty(value) else { return nil }
+        let cleaned = String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        return nonEmpty(cleaned)
     }
 
     private func publishDisconnected() {
