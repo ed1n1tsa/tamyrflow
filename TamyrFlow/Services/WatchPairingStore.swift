@@ -9,6 +9,7 @@ struct WatchPairingRecord: Codable, Equatable {
     var modelName: String
     var userID: String
     var autoConnectEnabled: Bool
+    var reconnectPaused: Bool
     var lastVerifiedAt: Date
 }
 

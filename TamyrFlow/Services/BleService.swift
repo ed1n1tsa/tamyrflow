@@ -46,6 +46,8 @@ final class BleService: ObservableObject {
     private var linkEvents: [String] = []
     private var restoreScanActive = false
     private var manualConnectFlag = false
+    private var authBlocked = false
+    private var passwordFailureGeneration = -1
 
     init() {
         // Intentionally empty — call configureSDKIfNeeded() after first frame (e.g. from ContentView.task).
@@ -96,20 +98,22 @@ final class BleService: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.connectionStatus = Self.mapConnectionState(state)
-                if state.rawValue == 3 { // verified
+                if state.rawValue == 3 { // VPDeviceConnectStateVerifyPasswordSuccess
+                    #if TAMYRFLOW_BETA
+                    let session = self.connectGeneration
+                    self.handleVerifiedConnection(session: session)
+                    #else
                     self.connectedDevice = self.bleManager?.peripheralModel
                     // Allow SDK auto-reconnect while the user remains paired.
                     self.bleManager?.automaticConnection = true
-                    #if TAMYRFLOW_BETA
-                    self.handleVerifiedConnection()
                     #endif
                 }
                 #if TAMYRFLOW_BETA
-                if state.rawValue == 2 {
+                if state.rawValue == 2 { // VPDeviceConnectStateConnect
                     self.markAuthorizingIfNeeded()
                 }
-                if state.rawValue == 4 {
-                    self.handlePasswordFailure()
+                if state.rawValue == 4 { // VPDeviceConnectStateVerifyPasswordFailure
+                    self.handlePasswordFailure(session: self.connectGeneration)
                 }
                 #endif
                 if state.rawValue == 0 {
@@ -360,6 +364,7 @@ final class BleService: ObservableObject {
         passwordFailureCount = 0
         userInitiatedDisconnect = false
         pausedByUser = false
+        authBlocked = false
         setLinkPhase(.connecting)
         scheduleConnectTimeout(generation: generation)
         #endif
@@ -376,11 +381,14 @@ final class BleService: ObservableObject {
                 self.connectionStatus = Self.mapDeviceConnectState(state)
                 #if TAMYRFLOW_BETA
                 if state.rawValue == 4 {
-                    self.handleVerifiedConnection()
+                    self.handleVerifiedConnection(session: generation)
                 } else if state.rawValue == 5 {
-                    self.handlePasswordFailure()
+                    self.handlePasswordFailure(session: generation)
                 } else if state.rawValue == 2 {
                     self.markAuthorizingIfNeeded()
+                } else if state.rawValue == 3 || state.rawValue == 6 {
+                    self.manualConnectFlag = false
+                    self.setLinkPhase(.failed)
                 }
                 #endif
             }
@@ -394,6 +402,9 @@ final class BleService: ObservableObject {
         #if TAMYRFLOW_BETA
         userInitiatedDisconnect = true
         pausedByUser = true
+        manualConnectFlag = false
+        connectGeneration += 1
+        persistReconnectPause(true)
         cancelRestore(reason: "user_disconnect")
         bleManager?.automaticConnection = false
         bleManager?.veepooSDKDisconnectDevice()
@@ -564,6 +575,8 @@ extension BleService {
         if let current = boundUserID, current != next {
             recordEvent("account_switch")
             cancelRestore(reason: "account_switch")
+            connectGeneration += 1
+            manualConnectFlag = false
             disconnectWatchKeepingPairing(clearConnected: true)
             WatchPairingStore.clear(userID: current)
             pairing = nil
@@ -571,6 +584,8 @@ extension BleService {
         }
         boundUserID = next
         pairing = WatchPairingStore.load(userID: next)
+        pausedByUser = pairing?.reconnectPaused ?? false
+        authBlocked = false
         publishPairing()
         refreshIdlePhase()
         reconcileSession(trigger: "user_bound")
@@ -579,6 +594,9 @@ extension BleService {
     func handleSignedOut() {
         recordEvent("signed_out")
         cancelRestore(reason: "signed_out")
+        connectGeneration += 1
+        manualConnectFlag = false
+        authBlocked = false
         if let userID = boundUserID {
             WatchPairingStore.clear(userID: userID)
         }
@@ -599,6 +617,7 @@ extension BleService {
         autoConnectEnabled = enabled
         recordEvent(enabled ? "auto_connect_on" : "auto_connect_off")
         if enabled, !pausedByUser {
+            bleManager?.automaticConnection = linkPhase == .connected
             reconcileSession(trigger: "auto_connect_enabled")
         } else if !enabled {
             cancelRestore(reason: "auto_connect_off")
@@ -613,14 +632,19 @@ extension BleService {
         guard pairing != nil else { return }
         pausedByUser = false
         userInitiatedDisconnect = false
+        authBlocked = false
+        persistReconnectPause(false)
         restoreAttemptCount = 0
         recordEvent("manual_reconnect")
-        reconcileSession(trigger: "manual_reconnect")
+        reconcileSession(trigger: "manual_reconnect", allowManualRestore: true)
     }
 
     func forgetPairedWatch() {
         recordEvent("forget")
         cancelRestore(reason: "forget")
+        connectGeneration += 1
+        manualConnectFlag = false
+        authBlocked = false
         if let userID = boundUserID {
             WatchPairingStore.clear(userID: userID)
         }
@@ -633,7 +657,7 @@ extension BleService {
     }
 
     /// Compare app state with the SDK. Does not recreate an already verified session.
-    func reconcileSession(trigger: String) {
+    func reconcileSession(trigger: String, allowManualRestore: Bool = false) {
         configureSDKIfNeeded()
         guard isSDKConfigured else { return }
         refreshBluetoothStateIfConfigured()
@@ -657,7 +681,11 @@ extension BleService {
             setLinkPhase(.unbound)
             return
         }
-        if pausedByUser || pairing?.autoConnectEnabled == false {
+        if authBlocked {
+            setLinkPhase(.failed)
+            return
+        }
+        if pausedByUser || (pairing?.autoConnectEnabled == false && !allowManualRestore) {
             if connectionStatus != .verified {
                 setLinkPhase(.userDisconnected)
             }
@@ -687,7 +715,11 @@ extension BleService {
         return lines.joined(separator: "\n")
     }
 
-    fileprivate func handleVerifiedConnection() {
+    fileprivate func handleVerifiedConnection(session: Int) {
+        guard session == connectGeneration else {
+            recordEvent("verify_ignored_stale")
+            return
+        }
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
         guard let model = bleManager?.peripheralModel else {
@@ -704,23 +736,22 @@ extension BleService {
             return
         }
 
-        if pausedByUser {
-            recordEvent("verify_ignored_paused")
+        guard WatchLinkLogic.shouldAcceptVerifiedSession(
+            hasSignedInUser: boundUserID != nil,
+            manualConnect: manualConnectFlag,
+            pausedByUser: pausedByUser,
+            scannedUUID: uuid,
+            savedUUID: pairing?.peripheralUUID
+        ) else {
+            recordEvent("verify_rejected")
             disconnectWatchKeepingPairing(clearConnected: true)
-            setLinkPhase(pairing == nil ? .unbound : .userDisconnected)
-            return
-        }
-
-        if let pairing, !manualConnectFlag,
-           !WatchLinkLogic.matchesSavedDevice(scannedUUID: uuid, savedUUID: pairing.peripheralUUID) {
-            recordEvent("verify_rejected_other_device")
-            disconnectWatchKeepingPairing(clearConnected: true)
-            setLinkPhase(.recovering)
+            setLinkPhase(pairing == nil ? .unbound : (pausedByUser ? .userDisconnected : .recovering))
             return
         }
 
         connectedDevice = model
         connectionStatus = .verified
+        bleManager?.automaticConnection = true
         if let userID = boundUserID {
             let name = model.deviceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let record = WatchPairingRecord(
@@ -730,6 +761,7 @@ extension BleService {
                 modelName: name.isEmpty ? (pairing?.modelName ?? "") : name,
                 userID: userID,
                 autoConnectEnabled: pairing?.autoConnectEnabled ?? true,
+                reconnectPaused: false,
                 lastVerifiedAt: Date()
             )
             pairing = record
@@ -751,7 +783,10 @@ extension BleService {
         recordEvent("authorizing")
     }
 
-    fileprivate func handlePasswordFailure() {
+    fileprivate func handlePasswordFailure(session: Int) {
+        guard session == connectGeneration else { return }
+        if passwordFailureGeneration == session { return }
+        passwordFailureGeneration = session
         passwordFailureCount += 1
         recordEvent("password_failed")
         if WatchLinkLogic.shouldStopAuthRetries(failureCount: passwordFailureCount) {
@@ -759,8 +794,12 @@ extension BleService {
             connectGeneration += 1
             bleManager?.automaticConnection = false
             bleManager?.veepooSDKDisconnectDevice()
+            authBlocked = true
+            manualConnectFlag = false
             setLinkPhase(.failed)
             errorText = L10n.Err.btScan
+        } else {
+            setLinkPhase(.failed)
         }
     }
 
@@ -778,8 +817,14 @@ extension BleService {
             setLinkPhase(pairing == nil ? .unbound : .bluetoothOff)
             return
         }
-        guard pairing != nil, pairing?.autoConnectEnabled == true else {
-            setLinkPhase(pairing == nil ? .unbound : .userDisconnected)
+        guard WatchLinkLogic.shouldRestoreAfterDisconnect(
+            userPaused: pausedByUser,
+            authBlocked: authBlocked,
+            bluetoothOn: isBluetoothOn,
+            hasPairing: pairing != nil,
+            autoConnectEnabled: pairing?.autoConnectEnabled == true
+        ) else {
+            setLinkPhase(authBlocked ? .failed : (pairing == nil ? .unbound : .userDisconnected))
             return
         }
         setLinkPhase(.recovering)
@@ -836,11 +881,19 @@ extension BleService {
             guard self.connectionStatus != .verified else { return }
             self.recordEvent("connect_timeout")
             self.connectionStatus = .timeout
+            self.manualConnectFlag = false
             self.bleManager?.veepooSDKDisconnectDevice()
             if self.restoreTask == nil {
                 self.setLinkPhase(.failed)
             }
         }
+    }
+
+    private func persistReconnectPause(_ paused: Bool) {
+        guard var record = pairing else { return }
+        record.reconnectPaused = paused
+        pairing = record
+        WatchPairingStore.save(record)
     }
 
     private func publishPairing() {
@@ -868,20 +921,20 @@ extension BleService {
 
     private func adoptVerifiedSDKSessionIfMatching() -> Bool {
         guard bleManager?.isConnected == true,
-              connectionStatus == .verified || bleManager?.peripheralModel != nil,
-              let model = bleManager?.peripheralModel else { return false }
-        guard let peripheral = model.peripheral else { return false }
+              let model = bleManager?.peripheralModel,
+              let peripheral = model.peripheral else { return false }
         let uuid = peripheral.identifier.uuidString
-        if let pairing {
-            guard WatchLinkLogic.matchesSavedDevice(scannedUUID: uuid, savedUUID: pairing.peripheralUUID) else {
-                return false
-            }
-        } else if boundUserID == nil {
-            return false
-        }
+        guard WatchLinkLogic.shouldAcceptVerifiedSession(
+            hasSignedInUser: boundUserID != nil,
+            manualConnect: false,
+            pausedByUser: pausedByUser,
+            scannedUUID: uuid,
+            savedUUID: pairing?.peripheralUUID
+        ) else { return false }
         // Connected is shown only after the SDK reports a verified password.
         guard connectionStatus == .verified else { return false }
         connectedDevice = model
+        bleManager?.automaticConnection = pairing?.autoConnectEnabled == true && !pausedByUser
         setLinkPhase(.connected)
         return true
     }
@@ -908,6 +961,7 @@ extension BleService {
             restoreInFlight: false
         ) else { return }
 
+        restoreAttemptCount = 0
         restoreGeneration += 1
         let generation = restoreGeneration
         setLinkPhase(trigger == "disconnect" ? .recovering : .searching)
@@ -962,9 +1016,9 @@ extension BleService {
                             guard let self, connectID == self.connectGeneration else { return }
                             self.connectionStatus = Self.mapDeviceConnectState(state)
                             if state.rawValue == 4 {
-                                self.handleVerifiedConnection()
+                                self.handleVerifiedConnection(session: connectID)
                             } else if state.rawValue == 5 {
-                                self.handlePasswordFailure()
+                                self.handlePasswordFailure(session: connectID)
                             } else if state.rawValue == 2 {
                                 self.markAuthorizingIfNeeded()
                             }

@@ -65,6 +65,30 @@ enum WatchLinkLogic {
             && !restoreInFlight
     }
 
+    static func shouldAcceptVerifiedSession(
+        hasSignedInUser: Bool,
+        manualConnect: Bool,
+        pausedByUser: Bool,
+        scannedUUID: String?,
+        savedUUID: String?
+    ) -> Bool {
+        guard hasSignedInUser, !pausedByUser else { return false }
+        guard let scannedUUID, isUsablePeripheralUUID(scannedUUID) else { return false }
+        if manualConnect { return true }
+        guard let savedUUID else { return false }
+        return matchesSavedDevice(scannedUUID: scannedUUID, savedUUID: savedUUID)
+    }
+
+    static func shouldRestoreAfterDisconnect(
+        userPaused: Bool,
+        authBlocked: Bool,
+        bluetoothOn: Bool,
+        hasPairing: Bool,
+        autoConnectEnabled: Bool
+    ) -> Bool {
+        bluetoothOn && hasPairing && autoConnectEnabled && !userPaused && !authBlocked
+    }
+
     static func phaseAfterUnexpectedDisconnect(
         autoConnectEnabled: Bool,
         pausedByUser: Bool,

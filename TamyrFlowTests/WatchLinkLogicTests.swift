@@ -119,6 +119,55 @@ final class WatchLinkLogicTests: XCTestCase {
         XCTAssertEqual(WatchLinkLogic.maxRestoreAttempts, 4)
     }
 
+    func testVerifiedSessionRequiresCurrentUserAndSavedPeripheral() {
+        let saved = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        XCTAssertFalse(
+            WatchLinkLogic.shouldAcceptVerifiedSession(
+                hasSignedInUser: false,
+                manualConnect: true,
+                pausedByUser: false,
+                scannedUUID: saved,
+                savedUUID: nil
+            )
+        )
+        XCTAssertFalse(
+            WatchLinkLogic.shouldAcceptVerifiedSession(
+                hasSignedInUser: true,
+                manualConnect: false,
+                pausedByUser: false,
+                scannedUUID: saved,
+                savedUUID: nil
+            )
+        )
+        XCTAssertTrue(
+            WatchLinkLogic.shouldAcceptVerifiedSession(
+                hasSignedInUser: true,
+                manualConnect: true,
+                pausedByUser: false,
+                scannedUUID: saved,
+                savedUUID: nil
+            )
+        )
+        XCTAssertFalse(
+            WatchLinkLogic.shouldRestoreAfterDisconnect(
+                userPaused: true,
+                authBlocked: false,
+                bluetoothOn: true,
+                hasPairing: true,
+                autoConnectEnabled: true
+            )
+        )
+        XCTAssertFalse(
+            WatchLinkLogic.shouldRestoreAfterDisconnect(
+                userPaused: false,
+                authBlocked: true,
+                bluetoothOn: true,
+                hasPairing: true,
+                autoConnectEnabled: true
+            )
+        )
+    }
+
     func testPasswordFailuresStopTheAuthLoop() {
         XCTAssertFalse(WatchLinkLogic.shouldStopAuthRetries(failureCount: 1))
         XCTAssertTrue(WatchLinkLogic.shouldStopAuthRetries(failureCount: 2))
@@ -139,6 +188,7 @@ final class WatchLinkLogicTests: XCTestCase {
             modelName: "ET488",
             userID: userA,
             autoConnectEnabled: true,
+            reconnectPaused: false,
             lastVerifiedAt: Date()
         )
         WatchPairingStore.save(rejected)
@@ -151,9 +201,11 @@ final class WatchLinkLogicTests: XCTestCase {
             modelName: "ET488",
             userID: userA,
             autoConnectEnabled: true,
+            reconnectPaused: true,
             lastVerifiedAt: Date()
         )
         WatchPairingStore.save(saved)
+        XCTAssertEqual(WatchPairingStore.load(userID: userA)?.reconnectPaused, true)
         XCTAssertEqual(WatchPairingStore.load(userID: userA)?.peripheralUUID, saved.peripheralUUID)
         XCTAssertNil(WatchPairingStore.load(userID: userB))
 
