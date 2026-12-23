@@ -1,6 +1,7 @@
 #import "TFAccurateSleepCrashGuard.h"
 
 #import <objc/runtime.h>
+#import <stdatomic.h>
 #import <VeepooBleSDK/VPAccurateSleepModel.h>
 #import <VeepooBleSDK/VPPeripheralManage.h>
 
@@ -15,36 +16,202 @@
  1) Drop all known one-day dump handlers (sleep / HRV / oxygen / daily / 5-min / temperature).
  2) Wrap peripheral:didUpdateValueForCharacteristic:error: in @try/@catch so any remaining
     NSException from Veepoo parsers is swallowed instead of aborting the app.
+ 3) A controlled DEBUG test may temporarily forward only the accurate-sleep path,
+    and only while every NSString(Time) method is present. HRV and the other
+    day-dump handlers stay dropped. The gate is closed again when the test ends.
 
  Live tests (heart / SpO2 / temp / BP) and realtime GetStepData stay intact — they use
  other SDK entry points, not these day-dump handlers.
 */
 
 typedef void (*TFDidUpdateValueIMP)(id, SEL, id, id, id);
+typedef id (*TFAccurateSleepFactoryIMP)(id, SEL, NSData *, NSInteger, NSInteger);
+/// SDK encoding of +handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:
+/// is v56@0:8@16q24q32@40q48. sleepTimes is NSInteger, not an object.
+typedef void (*TFAccurateSleepDataIMP)(id, SEL, id, NSInteger, NSInteger, id, NSInteger);
+typedef void (*TFAccurateModelIMP)(id, SEL, id, NSInteger);
+typedef void (*TFOneDaySleepIMP)(id, SEL, id);
 
 static TFDidUpdateValueIMP TFOriginalDidUpdateManage = NULL;
 static TFDidUpdateValueIMP TFOriginalDidUpdateAdd = NULL;
 static TFDidUpdateValueIMP TFOriginalDidUpdateBase = NULL;
 
-#pragma mark - Drop stubs
+#if !TAMYRFLOW_BETA
+static TFAccurateSleepFactoryIMP TFOriginalAccurateSleepModelFactory = NULL;
+static TFAccurateSleepDataIMP TFOriginalAccurateSleepData = NULL;
+static TFAccurateModelIMP TFOriginalAccurateModel = NULL;
+static TFOneDaySleepIMP TFOriginalHandleOneDayAllSleepData = NULL;
+#endif
+static TFOneDaySleepIMP TFOriginalHandleOneDayAllFiveMinuteData = NULL;
+static TFOneDaySleepIMP TFOriginalHandleOneDayDailyData = NULL;
 
+static atomic_bool TFControlledParseActive = false;
+
+#pragma mark - NSString(Time) presence
+
+static BOOL TFSelectorPresentOnNSString(NSString *name) {
+    SEL selector = NSSelectorFromString(name);
+    NSString *probe = @"";
+    if (![probe respondsToSelector:selector]) {
+        return NO;
+    }
+    return class_getInstanceMethod([NSString class], selector) != NULL;
+}
+
+BOOL TFNSStringTimeCategoryMethodsAvailable(void) {
+    NSArray<NSString *> *names = @[
+        @"year",
+        @"month",
+        @"day",
+        @"hour",
+        @"minute",
+        @"changeTimeToMinute",
+        @"differentValueWithOtherTime:",
+        @"convertHexData"
+    ];
+    for (NSString *name in names) {
+        if (!TFSelectorPresentOnNSString(name)) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+static BOOL TFShouldForwardAccurateSleepParse(void) {
+    return atomic_load(&TFControlledParseActive) && TFNSStringTimeCategoryMethodsAvailable();
+}
+
+BOOL TFBeginControlledAccurateSleepParse(void) {
+    if (!TFNSStringTimeCategoryMethodsAvailable()) {
+        NSLog(@"[TamyrFlow] controlled sleep parse refused: NSString(Time) methods missing");
+        return NO;
+    }
+#if TAMYRFLOW_BETA
+    // Beta leaves the original sleep parser unswizzled. The gate only opens
+    // the five-minute AllData handlers so the SDK can finish after sleep.
+    if (TFOriginalHandleOneDayAllFiveMinuteData == NULL ||
+        TFOriginalHandleOneDayDailyData == NULL) {
+        NSLog(@"[TamyrFlow] controlled sleep parse refused: original AllData stage implementations missing");
+        return NO;
+    }
+#else
+    if (TFOriginalAccurateSleepModelFactory == NULL ||
+        TFOriginalAccurateSleepData == NULL ||
+        TFOriginalAccurateModel == NULL ||
+        TFOriginalHandleOneDayAllSleepData == NULL ||
+        TFOriginalHandleOneDayAllFiveMinuteData == NULL ||
+        TFOriginalHandleOneDayDailyData == NULL) {
+        NSLog(@"[TamyrFlow] controlled sleep parse refused: original AllData stage implementations missing");
+        return NO;
+    }
+#endif
+    atomic_store(&TFControlledParseActive, true);
+    NSLog(@"[TamyrFlow] controlled sleep parse opened");
+    return YES;
+}
+
+void TFEndControlledAccurateSleepParse(void) {
+    if (atomic_exchange(&TFControlledParseActive, false)) {
+        NSLog(@"[TamyrFlow] controlled sleep parse closed");
+    }
+}
+
+BOOL TFIsControlledAccurateSleepParseActive(void) {
+    return atomic_load(&TFControlledParseActive) ? YES : NO;
+}
+
+#pragma mark - Sleep stubs / gated forward
+
+#if !TAMYRFLOW_BETA
 static id TFDropAccurateSleepModelFactory(id self, SEL _cmd, NSData *data, NSInteger day, NSInteger type) {
-    (void)self; (void)_cmd; (void)data; (void)day; (void)type;
+    if (TFShouldForwardAccurateSleepParse() && TFOriginalAccurateSleepModelFactory) {
+        @try {
+            return TFOriginalAccurateSleepModelFactory(self, _cmd, data, day, type);
+        } @catch (NSException *exception) {
+            NSLog(
+                @"[TamyrFlow] controlled sleep factory exception: %@ — %@",
+                exception.name,
+                exception.reason ?: @""
+            );
+            return nil;
+        }
+    }
     return nil;
 }
+#endif
 
 static void TFDropPacket(id self, SEL _cmd, id arg) {
-    (void)self; (void)arg;
-    NSLog(@"[TamyrFlow] dropped Veepoo day-dump (%@)", NSStringFromSelector(_cmd));
+    (void)arg;
+    NSLog(@"[TamyrFlow] dropped Veepoo day-dump (%@) on %@", NSStringFromSelector(_cmd), NSStringFromClass([self class]));
 }
 
-static void TFDropAccurateSleepData(id self, SEL _cmd, id data, id times, NSInteger day, id mac, NSInteger type) {
-    (void)self; (void)_cmd; (void)data; (void)times; (void)day; (void)mac; (void)type;
+static void TFForwardOneDayPacket(id self, SEL _cmd, id arg, TFOneDaySleepIMP original, NSString *label) {
+    if (TFShouldForwardAccurateSleepParse() && original) {
+        @try {
+            original(self, _cmd, arg);
+        } @catch (NSException *exception) {
+            NSLog(
+                @"[TamyrFlow] controlled %@ exception: %@ — %@",
+                label,
+                exception.name,
+                exception.reason ?: @""
+            );
+        }
+        return;
+    }
+    TFDropPacket(self, _cmd, arg);
+}
+
+#if !TAMYRFLOW_BETA
+static void TFGateOneDayAllSleepData(id self, SEL _cmd, id arg) {
+    TFForwardOneDayPacket(self, _cmd, arg, TFOriginalHandleOneDayAllSleepData, @"handleOneDayAllSleepData");
+}
+#endif
+
+/// Dropping these handlers stops AllData after sleep: the SDK advances only from
+/// handleOneDayAllFiveMinuteData / handleOneDayDailyData to readDeviceFiveDataComplete.
+/// Forward them only while the controlled parse gate is open. HRV stays dropped.
+static void TFGateOneDayAllFiveMinuteData(id self, SEL _cmd, id arg) {
+    TFForwardOneDayPacket(self, _cmd, arg, TFOriginalHandleOneDayAllFiveMinuteData, @"handleOneDayAllFiveMinuteData");
+}
+
+static void TFGateOneDayDailyData(id self, SEL _cmd, id arg) {
+    TFForwardOneDayPacket(self, _cmd, arg, TFOriginalHandleOneDayDailyData, @"handleOneDayDailyData");
+}
+
+#if !TAMYRFLOW_BETA
+static void TFDropAccurateSleepData(id self, SEL _cmd, id data, NSInteger sleepTimes, NSInteger dayNumber, id deviceMac, NSInteger sleepType) {
+    if (TFShouldForwardAccurateSleepParse() && TFOriginalAccurateSleepData) {
+        @try {
+            TFOriginalAccurateSleepData(self, _cmd, data, sleepTimes, dayNumber, deviceMac, sleepType);
+        } @catch (NSException *exception) {
+            NSLog(
+                @"[TamyrFlow] controlled handleAccurateSleepData exception: %@ — %@",
+                exception.name,
+                exception.reason ?: @""
+            );
+        }
+        return;
+    }
+    (void)self; (void)_cmd; (void)data; (void)sleepTimes; (void)dayNumber; (void)deviceMac; (void)sleepType;
 }
 
 static void TFDropAccurateModel(id self, SEL _cmd, id model, NSInteger day) {
+    if (TFShouldForwardAccurateSleepParse() && TFOriginalAccurateModel) {
+        @try {
+            TFOriginalAccurateModel(self, _cmd, model, day);
+        } @catch (NSException *exception) {
+            NSLog(
+                @"[TamyrFlow] controlled handleAccurateModle exception: %@ — %@",
+                exception.name,
+                exception.reason ?: @""
+            );
+        }
+        return;
+    }
     (void)self; (void)_cmd; (void)model; (void)day;
 }
+#endif
 
 #pragma mark - didUpdateValue wrappers
 
@@ -106,7 +273,7 @@ static BOOL TFReplaceInstanceIMP(Class cls, SEL sel, IMP newIMP, IMP *outOrigina
     return YES;
 }
 
-static BOOL TFReplaceClassIMP(Class cls, SEL sel, IMP newIMP) {
+static BOOL TFReplaceClassIMP(Class cls, SEL sel, IMP newIMP, IMP *outOriginal) {
     if (cls == Nil || newIMP == NULL) { return NO; }
     Class meta = object_getClass(cls);
     Method method = class_getInstanceMethod(meta, sel);
@@ -117,7 +284,10 @@ static BOOL TFReplaceClassIMP(Class cls, SEL sel, IMP newIMP) {
         NSLog(@"[TamyrFlow] class method missing %@ / %@", NSStringFromSelector(sel), NSStringFromClass(cls));
         return NO;
     }
-    method_setImplementation(method, newIMP);
+    IMP previous = method_setImplementation(method, newIMP);
+    if (outOriginal) {
+        *outOriginal = previous;
+    }
     return YES;
 }
 
@@ -128,32 +298,77 @@ static void TFDropInstanceSelector(Class cls, SEL sel) {
 void TFInstallAccurateSleepCrashGuard(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        // 1) Factory / private accurate-sleep handlers
-        TFReplaceClassIMP(
+        IMP previous = NULL;
+#if TAMYRFLOW_BETA
+        // Beta links NSString(Time) with -ObjC. Calling the original sleep parser
+        // is the safe path. Do not swizzle these methods in Beta.
+        NSLog(@"[TamyrFlow] Beta uses original Veepoo sleep parser");
+#else
+        // 1) Factory / private accurate-sleep handlers. Originals are kept for the gated DEBUG test.
+        if (TFReplaceClassIMP(
             [VPAccurateSleepModel class],
             @selector(modelWithAccurateSleepData:dayNumber:sleepType:),
-            (IMP)TFDropAccurateSleepModelFactory
-        );
+            (IMP)TFDropAccurateSleepModelFactory,
+            &previous
+        )) {
+            TFOriginalAccurateSleepModelFactory = (TFAccurateSleepFactoryIMP)previous;
+        }
 
         Class accurateHandler = NSClassFromString(@"VPHandleDeviceAccurateSleepData");
-        TFReplaceClassIMP(
+        previous = NULL;
+        if (TFReplaceClassIMP(
             accurateHandler,
             NSSelectorFromString(@"handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:"),
-            (IMP)TFDropAccurateSleepData
-        );
-        TFReplaceClassIMP(
+            (IMP)TFDropAccurateSleepData,
+            &previous
+        )) {
+            TFOriginalAccurateSleepData = (TFAccurateSleepDataIMP)previous;
+        }
+        previous = NULL;
+        if (TFReplaceClassIMP(
             accurateHandler,
             NSSelectorFromString(@"handleAccurateModle:dayNumber:"),
-            (IMP)TFDropAccurateModel
-        );
+            (IMP)TFDropAccurateModel,
+            &previous
+        )) {
+            TFOriginalAccurateModel = (TFAccurateModelIMP)previous;
+        }
+#endif
 
-        // 2) All known one-day dump entry points on VPPeripheralManage
+        // 2) Sleep day-dump can be forwarded only during the controlled test.
+        //    HRV and the other day-dump handlers stay dropped.
         Class manageClass = [VPPeripheralManage class];
-        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayAllSleepData:"));
+#if !TAMYRFLOW_BETA
+        previous = NULL;
+        if (TFReplaceInstanceIMP(
+            manageClass,
+            NSSelectorFromString(@"handleOneDayAllSleepData:"),
+            (IMP)TFGateOneDayAllSleepData,
+            &previous
+        )) {
+            TFOriginalHandleOneDayAllSleepData = (TFOneDaySleepIMP)previous;
+        }
+#endif
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayHRVData:"));
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayOxygenData:"));
-        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayDailyData:"));
-        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayAllFiveMinuteData:"));
+        previous = NULL;
+        if (TFReplaceInstanceIMP(
+            manageClass,
+            NSSelectorFromString(@"handleOneDayDailyData:"),
+            (IMP)TFGateOneDayDailyData,
+            &previous
+        )) {
+            TFOriginalHandleOneDayDailyData = (TFOneDaySleepIMP)previous;
+        }
+        previous = NULL;
+        if (TFReplaceInstanceIMP(
+            manageClass,
+            NSSelectorFromString(@"handleOneDayAllFiveMinuteData:"),
+            (IMP)TFGateOneDayAllFiveMinuteData,
+            &previous
+        )) {
+            TFOriginalHandleOneDayAllFiveMinuteData = (TFOneDaySleepIMP)previous;
+        }
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayTemperatureData:"));
 
         Class addManageClass = NSClassFromString(@"VPPeripheralAddManage");
@@ -161,7 +376,7 @@ void TFInstallAccurateSleepCrashGuard(void) {
 
         // 3) Top-level characteristic callback — last line of defense for NSException
         SEL didUpdateSEL = @selector(peripheral:didUpdateValueForCharacteristic:error:);
-        IMP previous = NULL;
+        previous = NULL;
 
         if (TFReplaceInstanceIMP(manageClass, didUpdateSEL, (IMP)TFSafeDidUpdateManage, &previous)) {
             TFOriginalDidUpdateManage = (TFDidUpdateValueIMP)previous;

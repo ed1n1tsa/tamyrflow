@@ -1,0 +1,269 @@
+# Известные ошибки TamyrFlow
+
+Журнал подтверждённых проблем. Новую запись добавлять после исправления. Не записывать пароли, токены и персональные данные. Статус проверки указывать только по фактически выполненной проверке.
+
+Шаблон записи:
+
+- Дата
+- Название
+- Файл и место
+- Текст ошибки
+- Причина
+- Исправление
+- Как избежать повторения
+- Статус проверки
+- Коммит или PR
+
+---
+
+## 2026-12-23 — Swift: `CPUType` переименован в `cpuType`
+
+- Дата: 2026-12-23
+- Название: `'CPUType' has been renamed to 'cpuType'`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, обращение к свойству модели часов
+- Текст ошибки: `'CPUType' has been renamed to 'cpuType'`
+- Причина: в `VPPeripheralModel.h` свойство объявлено как `CPUType`. Swift импортирует его как `cpuType`.
+- Исправление: читать `model.cpuType`.
+- Как избежать повторения: перед обращением к Veepoo-свойству из Swift сверять импортированное имя, не копировать идентификатор из `.h`.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку и диагностику на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `UInt` передан в параметр `Int` для `cpuTypeLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot convert `UInt` to `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, вызов `cpuTypeLabel(cpu)`
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: `cpuType` в Swift имеет тип `UInt`, потому что в заголовке это `NSUInteger`. Вызов не совпал с ожидаемым типом параметра.
+- Исправление: параметр `cpuTypeLabel` объявлен как `UInt`.
+- Как избежать повторения: брать тип параметра из Swift-импорта свойства SDK, не смешивать `UInt` и `Int`.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `UInt` передан в параметр `Int` для `healthGlanceLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot convert `UInt` to `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, вызов `healthGlanceLabel(glance)`
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: `healthGlanceType` в заголовке — `NSUInteger`, в Swift — `UInt`.
+- Исправление: параметр `healthGlanceLabel` объявлен как `UInt`.
+- Как избежать повторения: для `healthGlanceType`, `stressType` и `cpuType` использовать `UInt`.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `UInt` передан в параметр `Int` для `stressStatus`
+
+- Дата: 2026-12-23
+- Название: Cannot convert `UInt` to `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, вызов `stressStatus(stressType)`
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: `stressType` в заголовке — `NSUInteger`, в Swift — `UInt`.
+- Исправление: параметр `stressStatus` объявлен как `UInt`.
+- Как избежать повторения: не объявлять обработчик `stressType` как `Int` или `NSUInteger`.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `NSUInteger` в сигнатуре `stressStatus`
+
+- Дата: 2026-12-23
+- Название: Cannot find type `NSUInteger` in scope
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, `stressStatus`
+- Текст ошибки: `Cannot find type 'NSUInteger' in scope`
+- Причина: `NSUInteger` — тип Objective-C. В Swift его нет.
+- Исправление: заменить `NSUInteger` на `UInt`.
+- Как избежать повторения: в Swift-файлах не использовать `NSUInteger`.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `NSUInteger` в сигнатуре `cpuTypeLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot find type `NSUInteger` in scope
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, `cpuTypeLabel`
+- Текст ошибки: `Cannot find type 'NSUInteger' in scope`
+- Причина: в Swift нет типа `NSUInteger`.
+- Исправление: параметр функции имеет тип `UInt`.
+- Как избежать повторения: Swift-обёртки над `NSUInteger`-свойствами SDK писать через `UInt`.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `NSUInteger` в сигнатуре `healthGlanceLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot find type `NSUInteger` in scope
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, `healthGlanceLabel`
+- Текст ошибки: `Cannot find type 'NSUInteger' in scope`
+- Причина: в Swift нет типа `NSUInteger`.
+- Исправление: параметр функции имеет тип `UInt`.
+- Как избежать повторения: не переносить Objective-C typedef в Swift-сигнатуры.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — Несовместимость `UInt` и `Int` при работе с VeepooBleSDK
+
+- Дата: 2026-12-23
+- Название: смешение `UInt` и `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, функции интерпретации флагов
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: Swift импортирует `NSUInteger` как `UInt`, а `NSInteger` как `Int`. В одном файле эти группы были обработаны без сверки с заголовком.
+- Исправление: `sleepType` и `hrvType` обрабатываются как `Int`; `cpuType`, `stressType`, `healthGlanceType` — как `UInt`.
+- Как избежать повторения: таблица типов в `docs/SDK_NOTES.md`.
+- Статус проверки: пользователь подтвердил успешную DEBUG-сборку на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: коммит `a75ca1c`, PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## Ранее — падения `VPAccurateSleepModel` после подключения часов
+
+- Дата: зафиксировано в комментариях репозитория; точная календарная дата первого клиентского отчёта в git-сообщении не указана отдельно от номеров сборок
+- Название: вылет при разборе сна Veepoo
+- Файл и место: `VPAccurateSleepModel` внутри VeepooBleSDK; защита в `TamyrFlow/Support/TFAccurateSleepCrashGuard.m`
+- Текст ошибки: в crash-guard записаны `-[__NSCFString year]` и `-[NSTaggedPointerString hour]`; в `VeepooHealthService` также указаны `-[NSString year]` / `hour`
+- Причина: комментарий crash-guard связывает вылет с разбором входящих дневных BLE-дампов после connect. Отдельный стек краша в этой задаче заново не снимался.
+- Исправление: дампы сна/HRV/AllData отключены; добавлен `TFAccurateSleepCrashGuard`.
+- Как избежать повторения: не включать `veepooSdkStartReadDeviceAllData` и BLE-чтение сна/HRV без новой проверки на устройстве.
+- Статус проверки: защита присутствует в текущем коде. Повторный вызов парсера на ET488 в этой задаче не выполнялся и не должен выполняться, пока guard обязателен.
+- Коммит или PR: коммиты `2e9bd7b`, `8ec1ed6`, `ff3d28c`, `ffc060a`
+
+## Ранее — зачем существует `TFAccurateSleepCrashGuard`
+
+- Дата: см. коммиты сборок 5–7
+- Название: защита BLE callback Veepoo
+- Файл и место: `TamyrFlow/Support/TFAccurateSleepCrashGuard.m`, установка в `TamyrFlow/Services/BleService.swift`
+- Текст ошибки: см. комментарий в начале `TFAccurateSleepCrashGuard.m`
+- Причина: ловля `NSException` в `didUpdateValue` и отбрасывание дневных dump-handler'ов, потому что одних Swift-проверок оказалось недостаточно. Это следует из последовательности коммитов: сначала catch, затем drop sleep/HRV, затем drop всех day dumps.
+- Исправление: guard оставлен включённым.
+- Как избежать повторения: не снимать swizzle и не возвращать dump-handler'ы без проверки на устройстве.
+- Статус проверки: наличие кода подтверждено чтением файлов. Новый device-прогон не выполнялся.
+- Коммит или PR: `2e9bd7b`, `8ec1ed6`, `ff3d28c`
+
+## Ранее — сон и HRV с часов сейчас не синхронизируются дампом
+
+- Дата: текущая продуктовая ветка после crash-fix
+- Название: ограничения синхронизации сна и HRV
+- Файл и место: `TamyrFlow/Services/VeepooHealthService.swift`, `TamyrFlow/Services/VitalMetricService.swift`, `TamyrFlow/Models/IndicatorsModels.swift`
+- Текст ошибки: пользовательского текста компиляции нет. В коде: `BLE sleep read blocked`, `AllData dump blocked`, `daily dump disabled (SDK crash risk)`
+- Причина: после вылетов парсера приложение перестало запрашивать AllData и BLE sleep. Сон для UI берётся из уже существующей обычной БД SDK либо из Apple Health, и только как сумма минут.
+- Исправление: продуктовый обходной путь уже в коде. Полноценное чтение сна/HRV с часов не восстановлено.
+- Как избежать повторения: не описывать текущий сон как фазы с часов. Не запускать HRV dump, пока crash-guard отбрасывает `handleOneDayHRVData:`.
+- Статус проверки: ограничения подтверждены чтением кода и бинарника SDK. На ET488 подтверждены `sleepType=1`, `hrvType=3`, `saveDays=3`. Чтение сна и HRV с часов не запускалось.
+- Коммит или PR: ветка продукта `cursor/apple-health-ui-5c00` и последующая `cursor/watch-capability-diag-5c00`
+
+## Ранее — дубли Objective-C классов JL_BLEKit и JLDialUnit
+
+- Дата: описано в `Vendor/README.md`
+- Название: Class is implemented in both
+- Файл и место: линковка `JL_BLEKit.framework` и `JLDialUnit.framework`
+- Текст ошибки: runtime warning, что класс реализован в обеих библиотеках
+- Причина: статический `JL_BLEKit` и динамический `JLDialUnit` содержат одни и те же классы, включая `JL_Tools` и `JLModel_File`.
+- Исправление: линковать `Vendor/JL_BLEKit_NoDup.a`.
+- Как избежать повторения: после обновления vendor SDK заново собрать NoDup-архив скриптом из `Vendor/README.md`.
+- Статус проверки: правило подтверждено `Vendor/README.md` и `project.pbxproj`. Повторная сборка в этой задаче не выполнялась.
+- Коммит или PR: зафиксировано в `Vendor/README.md`
+
+## Ранее — TestFlight: Minimum iOS и отсутствующие dSYM
+
+- Дата: описано в `Docs/TESTFLIGHT_DSYM.md`
+- Название: установка TestFlight / Upload Symbols Failed
+- Файл и место: настройки сборки, сторонние frameworks
+- Текст ошибки: в документе приведены отказ установки из-за слишком высокого Minimum iOS и предупреждения Upload Symbols для vendor frameworks
+- Причина: Minimum iOS, совпавший с номером SDK Xcode (`26.2`), и отсутствие dSYM у предсобранных библиотек.
+- Исправление: в проекте deployment target `17.0`; dSYM класть в `Vendor/dSYMs/`, если поставщик их дал.
+- Как избежать повторения: не ставить Minimum iOS равным версии SDK Xcode; не считать предупреждение dSYM доказательством поломки своего кода.
+- Статус проверки: сведения взяты из `Docs/TESTFLIGHT_DSYM.md`. Новая загрузка в App Store Connect в этой задаче не выполнялась.
+- Коммит или PR: `Docs/TESTFLIGHT_DSYM.md`
+
+## Ранее — ранний вызов Veepoo SDK до готовности BLE
+
+- Дата: комментарий в `TamyrFlow/Services/BleService.swift`
+- Название: launch crash при раннем касании SDK
+- Файл и место: `TamyrFlow/Services/BleService.swift`
+- Текст ошибки: отдельный crash log в этой задаче не прикладывался. Комментарий кода: вызов до готовности UIKit/`CBCentralManager` может уронить процесс.
+- Причина: по комментарию кода, SDK нельзя создавать слишком рано.
+- Исправление: `configureSDKIfNeeded()` откладывается до первого кадра.
+- Как избежать повторения: не вызывать `VPBleCentralManage` / `VPPeripheralManage` из `init` приложения.
+- Статус проверки: подтверждено чтением комментария и кода. Новый launch-прогон не выполнялся.
+- Коммит или PR: текущий `BleService.swift`
+
+## 2026-12-23 — Безопасное чтение точного сна с ET488 не найдено
+
+- Дата: 2026-12-23
+- Название: accurate-sleep read blocked by crash guard
+- Файл и место: `VPAccurateSleepModel`, `VPHandleDeviceAccurateSleepData`, `TFAccurateSleepCrashGuard.m`, DEBUG-диагностика сна
+- Текст ошибки: ранее `-[NSString year]` и `-[NSString hour]`. Новый вылет в этой задаче не воспроизводился.
+- Причина: чтение сна с часов проходит через парсер, который вызывает `year`/`hour`. A/B-тест 2026-12-23 подтвердил: без `-ObjC` методы `NSString(Time)` в приложении отсутствуют, с `-ObjC` присутствуют. Crash guard по-прежнему отбрасывает путь разбора. Отключать guard глобально нельзя.
+- Исправление: отдельная кнопка «Прочитать сон с часов» в `DebugObjC` запускает AllData после проверки конфигурации, методов `NSString(Time)`, авторизации и `sleepType == 1`. На время теста guard пропускает только путь accurate-sleep. HRV и остальные day-dump остаются закрытыми. Продуктовый AllData по-прежнему не стартует при подключении.
+- Как избежать повторения: не считать вызов `veepooSDK_readSleepDataWithDayNumber` на `VPPeripheralManage` чтением с часов. Не снимать stub HRV и других day-dump обработчиков. Не открывать разбор сна, если методы `NSString(Time)` отсутствуют.
+- Статус проверки: код добавлен. Чтение сна с ET488 на iPhone в этой правке ещё не выполнялось. Агент сборку не запускал.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — DEBUG-диагностика могла показать снимок прошлых часов
+
+- Дата: 2026-12-23
+- Название: stale diagnostics after reconnect
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, `attach` и `refresh`
+- Текст ошибки: компиляции нет. Review указал, что отменённое чтение автомониторинга могло опубликовать старый снимок, а смена часов не сбрасывала `connectionReady`.
+- Причина: `refresh()` не отбрасывал результат после cancel/disconnect, а `attach` игнорировал `.connecting` и `.connected`.
+- Исправление: поколение refresh, сброс снимка при начале нового подключения, отмена ожидания callback, очистка управляющих символов в имени устройства.
+- Как избежать повторения: после любого `await` в диагностике проверять, что часы всё ещё verified и запрос не отменён.
+- Статус проверки: код изменён. Повторная проверка на iPhone в этой правке не выполнялась.
+- Коммит или PR: PR #26
+
+## 2026-12-23 — Без `-ObjC` методы `NSString(Time)` не попадают в приложение
+
+- Дата: 2026-12-23
+- Название: NSString(Time) category stripped without -ObjC
+- Файл и место: линкуемый `VeepooBleSDK` static archive; `TamyrFlow.xcodeproj` конфигурации `Debug` и `DebugObjC`
+- Текст ошибки: ранее `-[NSString year]` / `-[NSString hour]`. A/B-проверка на физическом iPhone: в `Debug` все 8 методов `responds=NO` и `classMethod=NO`; в `DebugObjC` все 8 методов `responds=YES` и `classMethod=YES`.
+- Причина: Apple QA1490. Линкуемый SDK — static archive. Без `-ObjC` категория `NSString(Time)` из `NSString+Time.o` не загружается. С `-ObjC` методы присутствуют. Сборка `DebugObjC` на устройстве собралась и запустилась.
+- Исправление: для проверки методов использована конфигурация `DebugObjC`. `Release` не менялся. Crash guard глобально не снимался.
+- Как избежать повторения: не собирать отладочный разбор сна без `-ObjC`. Наличие методов проверять через `respondsToSelector` и `class_getInstanceMethod`, не вызывая `year`/`hour`.
+- Статус проверки: пользователь подтвердил A/B-тест на физическом iPhone 2026-12-23. Агент сборку сам не запускал.
+- Коммит или PR: PR #26
+
+## 2026-12-23 — `sleepLine` в Swift не optional
+
+- Дата: 2026-12-23
+- Название: `sleepLine` optional chaining compile error
+- Файл и место: `TamyrFlow/Diagnostics/WatchSleepDiagnostics.swift:184`
+- Текст ошибки: пользователь исправил вручную в Xcode. Исходная строка использовала `model.sleepLine?.trimmingCharacters`.
+- Причина: в заголовке `sleepLine` объявлен как `NSString *`, но в этой сборке Swift импортирует свойство без optional. Optional chaining к такому свойству не компилируется.
+- Исправление: `let line = model.sleepLine.trimmingCharacters(in: .whitespacesAndNewlines)`
+- Как избежать повторения: перед optional chaining сверять фактический Swift-тип свойства SDK, не выводить его только из `*` в `.h`.
+- Статус проверки: пользователь сообщил, что эта строка нужна для компиляции. Повторная сборка агентом не выполнялась.
+- Коммит или PR: PR #26
+
+## 2026-12-23 — AllData в DebugObjC завершился таймаутом
+
+- Дата: 2026-12-23
+- Название: AllData timeout after sleep stage
+- Файл и место: `TFAccurateSleepCrashGuard.m`, обработчики `handleOneDayAllFiveMinuteData:` и `handleOneDayDailyData:`
+- Текст ошибки: на ET488 AllData запустился без вылета и через 60 секунд завершился таймаутом. Записей сна не было, потому что тестировщик не спал в часах.
+- Причина: crash guard отбрасывал пятиминутные обработчики. По разбору бинарника SDK переходит от сна к `readOneDayFiveOriginalData`, а `readDeviceFiveDataComplete` вызывается только из этих обработчиков. Без них AllData не доходит до Complete. Пустой сон сам по себе таймаут не объясняет.
+- Исправление: на время контролируемой синхронизации пятиминутные обработчики пропускаются к исходной реализации. Вне синхронизации они снова отбрасываются. HRV, кислород и температура остаются закрытыми. Таймаут Beta увеличен до 120 секунд и по-прежнему завершает синхронизацию.
+- Как избежать повторения: не считать отбрасывание `handleOneDayAllFiveMinuteData` безопасным для завершения AllData. Не объявлять таймаут исправленным без повторной проверки на часах.
+- Статус проверки: таймаут подтверждён пользователем на iPhone. Исправление перехода этапов на устройстве ещё не проверялось. `xcodebuild` в среде агента недоступен.
+- Коммит или PR: PR #26
+
+## 2026-12-23 — App Store Connect 90683: нет NSAppleMusicUsageDescription
+
+- Дата: 2026-12-23
+- Название: Missing purpose string NSAppleMusicUsageDescription
+- Файл и место: итоговый Info.plist Beta; источник API — `DFUnits.framework`, объекты `DFAudioPlayer.o` и `MusicOfPhoneMode.o`
+- Текст ошибки: `90683: Missing purpose string in Info.plist. Missing Info.plist key NSAppleMusicUsageDescription.`
+- Причина: линкуемый `DFUnits` — static archive. `DFAudioPlayer` вызывает `MPMediaQuery`, `MusicOfPhoneMode` использует `MPMediaItem`. TamyrFlow эти классы не вызывает и разрешение не запрашивает. Флаг `-ObjC` в Beta подтягивает все Objective-C объекты `DFUnits`, поэтому App Store Connect видит обращение к MediaPlayer. В `VeepooBleSDK`, `JL_BLEKit_NoDup.a`, `JLDialUnit`, `ABParTool`, `GRDFUSDK` и `ZipZap` обращений к MediaPlayer не найдено.
+- Исправление: только в конфигурации Beta добавлен `INFOPLIST_KEY_NSAppleMusicUsageDescription`. Программный запрос доступа не добавлялся. Версия Beta: `1.1.1` (10). Обычный Release не менялся, `-ObjC` сохранён.
+- Как избежать повторения: после добавления `-ObjC` проверять privacy usage descriptions для API, которые есть в статических SDK, даже если приложение эти API само не вызывает.
+- Статус проверки: ошибка 90683 сообщена пользователем после обработки сборки 1.1.1 (9). Повторная загрузка сборки 10 агентом не выполнялась. `xcodebuild` недоступен.
+- Коммит или PR: PR #26
+
+## 2026-12-23 — Beta sleep sync: EXC_BAD_ACCESS в TFDropAccurateSleepData
+
+- Дата: 2026-12-23
+- Название: wrong sleepTimes type in crash guard stub
+- Файл и место: `TamyrFlow/Support/TFAccurateSleepCrashGuard.m`, `TFDropAccurateSleepData`
+- Текст ошибки: TestFlight 1.1.1 (10), ET488, синхронизация сна. `EXC_BAD_ACCESS (SIGSEGV)`, `KERN_INVALID_ADDRESS at 0x0000000000000004`. Стек: `objc_retain_x20` ← `TFDropAccurateSleepData` ← `handleOneDayAllSleepData:` ← `TFForwardOneDayPacket` ← `didUpdateValue` ← `TFSafeDidUpdateManage`.
+- Причина: в бинарнике SDK метод `+handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:` имеет кодировку `v56@0:8@16q24q32@40q48`. `sleepTimes` — `NSInteger`, не объект. Stub объявлял второй аргумент как `id`. ARC делал `objc_retain` целого числа. Адрес `0x4` совпадает с числовым аргументом, переданным как объект. Это не повтор ошибки `NSString year/hour`.
+- Исправление: сигнатура stub и IMP приведены к `NSInteger sleepTimes`. В Beta перехват парсера сна снят: вызывается оригинальный SDK, потому что `-ObjC` уже вернул методы `NSString(Time)`. Остальные защиты сохранены. `@try/@catch` для SIGSEGV не используется. Версия Beta: `1.1.1` (11). Release не менялся.
+- Как избежать повторения: перед swizzle сверять `method_getTypeEncoding` с сигнатурой stub. Имя `sleepTimes:` не означает объектный аргумент.
+- Статус проверки: crash log получен от клиента. Исправление на часах с записями сна ещё не проверялось. `xcodebuild` недоступен.
+- Коммит или PR: PR #26

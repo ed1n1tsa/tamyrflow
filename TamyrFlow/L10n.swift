@@ -380,6 +380,52 @@ enum L10n {
         static var appleHealthRowSub: String { tr("settings_apple_health_row_sub") }
     }
 
+    #if DEBUG || TAMYRFLOW_BETA
+    enum SleepScreen {
+        static var title: String { tr("sleep_screen_title") }
+        static var date: String { tr("sleep_screen_date") }
+        static var sync: String { tr("sleep_screen_sync") }
+        static var statusTitle: String { tr("sleep_screen_status_title") }
+        static var noData: String { tr("sleep_screen_no_data") }
+        static var notLoaded: String { tr("sleep_screen_not_loaded") }
+        static var syncError: String { tr("sleep_screen_sync_error") }
+        static var duration: String { tr("sleep_screen_duration") }
+        static var fallAsleep: String { tr("sleep_screen_fall_asleep") }
+        static var wake: String { tr("sleep_screen_wake") }
+        static var deep: String { tr("sleep_screen_deep") }
+        static var light: String { tr("sleep_screen_light") }
+        static var rem: String { tr("sleep_screen_rem") }
+        static var awakeMinutes: String { tr("sleep_screen_awake_minutes") }
+        static var awakenings: String { tr("sleep_screen_awakenings") }
+        static var chart: String { tr("sleep_screen_chart") }
+        static var noChart: String { tr("sleep_screen_no_chart") }
+        static var chartLegend: String { tr("sleep_screen_chart_legend") }
+
+        static func minutes(_ value: Int) -> String {
+            String(format: tr("sleep_screen_minutes_format"), value)
+        }
+
+        static func status(_ status: BetaSleepSyncService.Status) -> String {
+            switch status {
+            case .idle: return tr("sleep_status_idle")
+            case .syncing: return tr("sleep_status_syncing")
+            case .success: return tr("sleep_status_success")
+            case .noData: return tr("sleep_status_no_data")
+            case .failed: return tr("sleep_status_failed")
+            case .timeout: return tr("sleep_status_timeout")
+            case .disconnected: return tr("sleep_status_disconnected")
+            case .refused: return tr("sleep_status_refused")
+            }
+        }
+    }
+
+    enum BetaTest {
+        static var section: String { tr("beta_test_section") }
+        static var share: String { tr("beta_test_share") }
+        static var shareSub: String { tr("beta_test_share_sub") }
+    }
+    #endif
+
     enum AppleHealth {
         static var title: String { tr("apple_health_title") }
         static var brandTitle: String { tr("apple_health_brand_title") }

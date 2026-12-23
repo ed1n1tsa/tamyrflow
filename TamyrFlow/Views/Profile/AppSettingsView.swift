@@ -8,6 +8,12 @@ struct AppSettingsView: View {
 
     @State private var toast: String?
     @State private var showAppleHealth = false
+    #if DEBUG
+    @State private var showWatchDiagnostics = false
+    #endif
+    #if TAMYRFLOW_BETA
+    @ObservedObject private var betaSync = BetaSleepSyncService.shared
+    #endif
 
     var body: some View {
         ZStack {
@@ -31,6 +37,16 @@ struct AppSettingsView: View {
 
                         sectionTitle(L10n.Settings.timeCard)
                         timeCard
+
+                        #if DEBUG
+                        sectionTitle("Диагностика часов")
+                        watchDiagnosticsCard
+                        #endif
+
+                        #if TAMYRFLOW_BETA
+                        sectionTitle(L10n.BetaTest.section)
+                        betaTestingCard
+                        #endif
                     }
                     .padding(.horizontal, ProfileTheme.contentInset)
                     .padding(.top, 14)
@@ -59,7 +75,66 @@ struct AppSettingsView: View {
         .navigationDestination(isPresented: $showAppleHealth) {
             AppleHealthSettingsView()
         }
+        #if DEBUG
+        .navigationDestination(isPresented: $showWatchDiagnostics) {
+            WatchDiagnosticsView()
+        }
+        #endif
     }
+
+    #if DEBUG
+    private var watchDiagnosticsCard: some View {
+        Button { showWatchDiagnostics = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "stethoscope")
+                    .foregroundStyle(ProfileTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(ProfileTheme.accent.opacity(0.16)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Диагностика часов")
+                        .font(AppFont.interBold(15))
+                        .foregroundStyle(.white)
+                    Text("DEBUG: флаги сна, стресса, HRV и автомониторинга")
+                        .font(AppFont.interBold(12))
+                        .foregroundStyle(ProfileTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(ProfileTheme.muted)
+            }
+            .padding(14)
+            .profileCard()
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
+
+    #if TAMYRFLOW_BETA
+    private var betaTestingCard: some View {
+        ShareLink(item: betaSync.shareReportText()) {
+            HStack(spacing: 12) {
+                Image(systemName: "square.and.arrow.up")
+                    .foregroundStyle(ProfileTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(ProfileTheme.accent.opacity(0.16)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.BetaTest.share)
+                        .font(AppFont.interBold(15))
+                        .foregroundStyle(.white)
+                    Text(L10n.BetaTest.shareSub)
+                        .font(AppFont.interBold(12))
+                        .foregroundStyle(ProfileTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+            .padding(14)
+            .profileCard()
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
 
     private var appleHealthCard: some View {
         Button { showAppleHealth = true } label: {
