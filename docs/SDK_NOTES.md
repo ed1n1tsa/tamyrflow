@@ -88,9 +88,11 @@
 
 `veepooSDK_readSleepDataWithDayNumber` → `handleOneDayAllSleepData:` → `handleAccurateSleepData:sleepTimes:dayNumber:deviceMac:sleepType:` → `modelWithAccurateSleepData:dayNumber:sleepType:`.
 
-`TFAccurateSleepCrashGuard` подменяет эти методы и отбрасывает пакет. Пока guard включён, чтение сна с часов не разбирает и не сохраняет accurate-sleep. Снимать guard ради диагностики нельзя.
+`TFAccurateSleepCrashGuard` подменяет эти методы и по умолчанию отбрасывает пакет. Глобально guard не снимается. Обработчики HRV, кислорода, daily, пятиминуток и температуры остаются закрытыми.
 
-Безопасный способ получить свежие данные точного сна с ET488 при включённом guard не найден. Допустимо только чтение уже лежащих моделей через `veepooSDKGetAccurateSleepDataWithDate:andTableID:` внутри `TFTryObjC`. Если база пуста, это не доказательство отсутствия сна на часах.
+Для контролируемого DEBUG-теста в `DebugObjC` guard может временно пропустить только путь accurate-sleep, и только если все методы `NSString(Time)` есть в runtime. После теста stubs снова закрываются. Обёртка `didUpdateValue` с `@try/@catch` остаётся.
+
+На текущем `VPPeripheralManage` чтение с часов идёт через `veepooSdkStartReadDeviceAllData`. После сна SDK переходит к пятиминутным данным. Эти обработчики закрыты, поэтому AllData может не дойти до Complete. Тогда диагностика ждёт таймаут и показывает только записи, которые успели попасть в БД SDK.
 
 ## HRV при `hrvType=3`
 
@@ -225,7 +227,7 @@ A/B-тест на физическом iPhone 2026-12-23:
 - Реальная реализация есть у `VPPeripheralAddManage`. TamyrFlow этот менеджер не назначает. Входящие пакеты получает назначенный `peripheralManage`.
 - На `VPPeripheralManage` чтение сна с часов начинается из `veepooSdkStartReadDeviceAllData`: он вызывает внутренний `readOneDaySleepData`. После сна `readDeviceSleepDataComplete` переходит к `readOneDayFiveOriginalData`, то есть AllData продолжает другие показатели.
 
-Пока отдельно не подтверждён контролируемый AllData-тест, crash guard глобально не снимать, обработчики HRV и других day-dump не разблокировать, SDK не обновлять.
+Пользователь подтвердил контролируемый AllData-тест в `DebugObjC`. Crash guard глобально не снимать, обработчики HRV и других day-dump не разблокировать, SDK не обновлять, `Release` не менять. Чтение не запускать при подключении.
 
 `-ObjC` подтягивает все Objective-C члены статических библиотек. Статические архивы в линковке TamyrFlow: `VeepooBleSDK`, `JL_BLEKit_NoDup.a`, `DFUnits`. `JLDialUnit`, `ABParTool`, `GRDFUSDK` и `ZipZap` — динамические framework. FMDB и MJExtension собираются из исходников target, поэтому `-ObjC` их состав не меняет.
 

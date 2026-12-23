@@ -20,7 +20,7 @@ struct WatchDiagnosticsView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("Только DEBUG. Читает флаги SDK после авторизации часов. Дампы сна, HRV и AllData не запускаются.")
+                        Text("Только DEBUG. Чтение сна с часов запускается отдельной кнопкой и только в DebugObjC. При подключении оно не стартует.")
                             .font(AppFont.interBold(12))
                             .foregroundStyle(ProfileTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -217,10 +217,17 @@ struct WatchDiagnosticsView: View {
 
     private var sleepDiagnosticsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Чтение сна с часов не запускается, пока crash guard отбрасывает парсер VPAccurateSleepModel. HealthKit в этой диагностике не используется.")
+            Text("«Прочитать сон с часов» доступно только в DebugObjC после проверки методов NSString(Time), авторизации часов и sleepType == 1. AllData после сна продолжает другие дампы; их обработчики остаются закрыты. HealthKit не используется.")
                 .font(AppFont.interBold(12))
                 .foregroundStyle(ProfileTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if !sleepDiagnostics.readProgress.isEmpty {
+                Text(sleepDiagnostics.readProgress)
+                    .font(AppFont.interBold(12))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Picker("Дата", selection: $sleepDiagnostics.selectedDate) {
                 ForEach(sleepDiagnostics.availableDates, id: \.self) { date in
@@ -231,19 +238,36 @@ struct WatchDiagnosticsView: View {
             .tint(.white)
 
             Button {
-                Task { await sleepDiagnostics.readSelectedDay() }
+                Task { await sleepDiagnostics.readSleepFromWatch() }
             } label: {
                 HStack {
                     if sleepDiagnostics.isReading {
                         ProgressView().tint(.white)
                     }
-                    Text("Получить данные сна")
+                    Text("Прочитать сон с часов")
                         .font(AppFont.interBold(15))
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .background(Capsule().fill(ProfileTheme.accent))
+            }
+            .buttonStyle(.plain)
+            .disabled(sleepDiagnostics.isReading)
+
+            Button {
+                Task { await sleepDiagnostics.readSelectedDay() }
+            } label: {
+                Text("Получить данные сна")
+                    .font(AppFont.interBold(14))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        Capsule()
+                            .strokeBorder(ProfileTheme.cardBorder, lineWidth: 1)
+                            .background(Capsule().fill(ProfileTheme.cardFill))
+                    )
             }
             .buttonStyle(.plain)
             .disabled(sleepDiagnostics.isReading)
@@ -285,7 +309,14 @@ struct WatchDiagnosticsView: View {
                         row("Лёгкий, мин", segment.lightMinutes)
                         row("REM, мин", segment.remMinutes)
                         row("Бодрствование, мин", segment.awakeMinutes)
+                        row("Пробуждения", segment.awakeCount)
                         row("Поминутная кривая", segment.hasMinuteCurve ? "есть" : "нет")
+                        if segment.hasMinuteCurve {
+                            Text(segment.minuteCurve)
+                                .font(AppFont.interBold(11))
+                                .foregroundStyle(ProfileTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
             }

@@ -42,7 +42,7 @@
 
 Подробности — в `docs/SDK_NOTES.md`. История ошибки компиляции — в `docs/KNOWN_ERRORS.md`.
 
-Подтверждённый ET488: `sleepType=1`, `stressType=0`, `hrvType=3`, `saveDays=3`. A/B-тест 2026-12-23: без `-ObjC` методы `NSString(Time)` отсутствуют, в `DebugObjC` присутствуют. Не снимать `TFAccurateSleepCrashGuard` глобально. Не считать стресс: на этих часах `stressType=0`. На текущем `VPPeripheralManage` команда `veepooSDK_readSleepDataWithDayNumber` часы не читает.
+Подтверждённый ET488: `sleepType=1`, `stressType=0`, `hrvType=3`, `saveDays=3`. A/B-тест 2026-12-23: без `-ObjC` методы `NSString(Time)` отсутствуют, в `DebugObjC` присутствуют. Не снимать `TFAccurateSleepCrashGuard` глобально и не открывать обработчики HRV. Контролируемое чтение сна допускается только кнопкой DEBUG в `DebugObjC` после проверки методов, авторизации и `sleepType == 1`. Не считать стресс: на этих часах `stressType=0`. На текущем `VPPeripheralManage` команда `veepooSDK_readSleepDataWithDayNumber` часы не читает.
 
 Линкуемый VeepooBleSDK — static archive версии `2.2.69.15`. Не путать с копией `Framework/VeepooBleSDK.framework` версии `2.0.42.15`. Не добавлять свои категории `year`/`hour` к `NSString`: они уже есть в `NSString+Time` внутри SDK. Не обновлять SDK до официальной `2.2.121.15` без отдельной проверки. Перед любым изменением линковки читать `docs/SDK_NOTES.md`.
 

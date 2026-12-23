@@ -191,9 +191,9 @@
 - Файл и место: `VPAccurateSleepModel`, `VPHandleDeviceAccurateSleepData`, `TFAccurateSleepCrashGuard.m`, DEBUG-диагностика сна
 - Текст ошибки: ранее `-[NSString year]` и `-[NSString hour]`. Новый вылет в этой задаче не воспроизводился.
 - Причина: чтение сна с часов проходит через парсер, который вызывает `year`/`hour`. A/B-тест 2026-12-23 подтвердил: без `-ObjC` методы `NSString(Time)` в приложении отсутствуют, с `-ObjC` присутствуют. Crash guard по-прежнему отбрасывает путь разбора. Отключать guard глобально нельзя.
-- Исправление: DEBUG-кнопка пока не вызывает AllData. Отдельная команда `veepooSDK_readSleepDataWithDayNumber` на текущем `VPPeripheralManage` не читает часы: в `VPPeripheralBaseManage` это пустой `ret`, а `VPPeripheralManage` метод не переопределяет.
-- Как избежать повторения: не считать вызов `veepooSDK_readSleepDataWithDayNumber` на `VPPeripheralManage` чтением с часов. Не снимать stub HRV и других day-dump обработчиков.
-- Статус проверки: A/B наличие методов подтверждено пользователем на iPhone. Получение сегментов сна с ET488 ещё не запускалось.
+- Исправление: отдельная кнопка «Прочитать сон с часов» в `DebugObjC` запускает AllData после проверки конфигурации, методов `NSString(Time)`, авторизации и `sleepType == 1`. На время теста guard пропускает только путь accurate-sleep. HRV и остальные day-dump остаются закрытыми. Продуктовый AllData по-прежнему не стартует при подключении.
+- Как избежать повторения: не считать вызов `veepooSDK_readSleepDataWithDayNumber` на `VPPeripheralManage` чтением с часов. Не снимать stub HRV и других day-dump обработчиков. Не открывать разбор сна, если методы `NSString(Time)` отсутствуют.
+- Статус проверки: код добавлен. Чтение сна с ET488 на iPhone в этой правке ещё не выполнялось. Агент сборку не запускал.
 - Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
 
 ## 2026-12-23 — DEBUG-диагностика могла показать снимок прошлых часов
