@@ -1,0 +1,185 @@
+# Известные ошибки TamyrFlow
+
+Журнал подтверждённых проблем. Новую запись добавлять после исправления. Не записывать пароли, токены и персональные данные. Статус проверки указывать только по фактически выполненной проверке.
+
+Шаблон записи:
+
+- Дата
+- Название
+- Файл и место
+- Текст ошибки
+- Причина
+- Исправление
+- Как избежать повторения
+- Статус проверки
+- Коммит или PR
+
+---
+
+## 2026-12-23 — Swift: `CPUType` переименован в `cpuType`
+
+- Дата: 2026-12-23
+- Название: `'CPUType' has been renamed to 'cpuType'`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, обращение к свойству модели часов
+- Текст ошибки: `'CPUType' has been renamed to 'cpuType'`
+- Причина: в `VPPeripheralModel.h` свойство объявлено как `CPUType`. Swift импортирует его как `cpuType`.
+- Исправление: читать `model.cpuType`.
+- Как избежать повторения: перед обращением к Veepoo-свойству из Swift сверять импортированное имя, не копировать идентификатор из `.h`.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась: нет `xcodebuild`. Нужна проверка в Xcode на ветке `cursor/watch-capability-diag-5c00`.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `UInt` передан в параметр `Int` для `cpuTypeLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot convert `UInt` to `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, вызов `cpuTypeLabel(cpu)`
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: `cpuType` в Swift имеет тип `UInt`, потому что в заголовке это `NSUInteger`. Вызов не совпал с ожидаемым типом параметра.
+- Исправление: параметр `cpuTypeLabel` объявлен как `UInt`.
+- Как избежать повторения: брать тип параметра из Swift-импорта свойства SDK, не смешивать `UInt` и `Int`.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `UInt` передан в параметр `Int` для `healthGlanceLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot convert `UInt` to `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, вызов `healthGlanceLabel(glance)`
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: `healthGlanceType` в заголовке — `NSUInteger`, в Swift — `UInt`.
+- Исправление: параметр `healthGlanceLabel` объявлен как `UInt`.
+- Как избежать повторения: для `healthGlanceType`, `stressType` и `cpuType` использовать `UInt`.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `UInt` передан в параметр `Int` для `stressStatus`
+
+- Дата: 2026-12-23
+- Название: Cannot convert `UInt` to `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, вызов `stressStatus(stressType)`
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: `stressType` в заголовке — `NSUInteger`, в Swift — `UInt`.
+- Исправление: параметр `stressStatus` объявлен как `UInt`.
+- Как избежать повторения: не объявлять обработчик `stressType` как `Int` или `NSUInteger`.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `NSUInteger` в сигнатуре `stressStatus`
+
+- Дата: 2026-12-23
+- Название: Cannot find type `NSUInteger` in scope
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, `stressStatus`
+- Текст ошибки: `Cannot find type 'NSUInteger' in scope`
+- Причина: `NSUInteger` — тип Objective-C. В Swift его нет.
+- Исправление: заменить `NSUInteger` на `UInt`.
+- Как избежать повторения: в Swift-файлах не использовать `NSUInteger`.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `NSUInteger` в сигнатуре `cpuTypeLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot find type `NSUInteger` in scope
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, `cpuTypeLabel`
+- Текст ошибки: `Cannot find type 'NSUInteger' in scope`
+- Причина: в Swift нет типа `NSUInteger`.
+- Исправление: параметр функции имеет тип `UInt`.
+- Как избежать повторения: Swift-обёртки над `NSUInteger`-свойствами SDK писать через `UInt`.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — `NSUInteger` в сигнатуре `healthGlanceLabel`
+
+- Дата: 2026-12-23
+- Название: Cannot find type `NSUInteger` in scope
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, `healthGlanceLabel`
+- Текст ошибки: `Cannot find type 'NSUInteger' in scope`
+- Причина: в Swift нет типа `NSUInteger`.
+- Исправление: параметр функции имеет тип `UInt`.
+- Как избежать повторения: не переносить Objective-C typedef в Swift-сигнатуры.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## 2026-12-23 — Несовместимость `UInt` и `Int` при работе с VeepooBleSDK
+
+- Дата: 2026-12-23
+- Название: смешение `UInt` и `Int`
+- Файл и место: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, функции интерпретации флагов
+- Текст ошибки: `Cannot convert value of type 'UInt' to expected argument type 'Int'`
+- Причина: Swift импортирует `NSUInteger` как `UInt`, а `NSInteger` как `Int`. В одном файле эти группы были обработаны без сверки с заголовком.
+- Исправление: `sleepType` и `hrvType` обрабатываются как `Int`; `cpuType`, `stressType`, `healthGlanceType` — как `UInt`.
+- Как избежать повторения: таблица типов в `docs/SDK_NOTES.md`.
+- Статус проверки: код исправлен. Сборка Xcode в среде агента не выполнялась.
+- Коммит или PR: PR #26, ветка `cursor/watch-capability-diag-5c00`
+
+## Ранее — падения `VPAccurateSleepModel` после подключения часов
+
+- Дата: зафиксировано в комментариях репозитория; точная календарная дата первого клиентского отчёта в git-сообщении не указана отдельно от номеров сборок
+- Название: вылет при разборе сна Veepoo
+- Файл и место: `VPAccurateSleepModel` внутри VeepooBleSDK; защита в `TamyrFlow/Support/TFAccurateSleepCrashGuard.m`
+- Текст ошибки: в crash-guard записаны `-[__NSCFString year]` и `-[NSTaggedPointerString hour]`; в `VeepooHealthService` также указаны `-[NSString year]` / `hour`
+- Причина: комментарий crash-guard связывает вылет с разбором входящих дневных BLE-дампов после connect. Отдельный стек краша в этой задаче заново не снимался.
+- Исправление: дампы сна/HRV/AllData отключены; добавлен `TFAccurateSleepCrashGuard`.
+- Как избежать повторения: не включать `veepooSdkStartReadDeviceAllData` и BLE-чтение сна/HRV без новой проверки на устройстве.
+- Статус проверки: защита присутствует в текущем коде. Повторный прогон на часах в этой задаче не выполнялся.
+- Коммит или PR: коммиты `2e9bd7b`, `8ec1ed6`, `ff3d28c`, `ffc060a`
+
+## Ранее — зачем существует `TFAccurateSleepCrashGuard`
+
+- Дата: см. коммиты сборок 5–7
+- Название: защита BLE callback Veepoo
+- Файл и место: `TamyrFlow/Support/TFAccurateSleepCrashGuard.m`, установка в `TamyrFlow/Services/BleService.swift`
+- Текст ошибки: см. комментарий в начале `TFAccurateSleepCrashGuard.m`
+- Причина: ловля `NSException` в `didUpdateValue` и отбрасывание дневных dump-handler'ов, потому что одних Swift-проверок оказалось недостаточно. Это следует из последовательности коммитов: сначала catch, затем drop sleep/HRV, затем drop всех day dumps.
+- Исправление: guard оставлен включённым.
+- Как избежать повторения: не снимать swizzle и не возвращать dump-handler'ы без проверки на устройстве.
+- Статус проверки: наличие кода подтверждено чтением файлов. Новый device-прогон не выполнялся.
+- Коммит или PR: `2e9bd7b`, `8ec1ed6`, `ff3d28c`
+
+## Ранее — сон и HRV с часов сейчас не синхронизируются дампом
+
+- Дата: текущая продуктовая ветка после crash-fix
+- Название: ограничения синхронизации сна и HRV
+- Файл и место: `TamyrFlow/Services/VeepooHealthService.swift`, `TamyrFlow/Services/VitalMetricService.swift`, `TamyrFlow/Models/IndicatorsModels.swift`
+- Текст ошибки: пользовательского текста компиляции нет. В коде: `BLE sleep read blocked`, `AllData dump blocked`, `daily dump disabled (SDK crash risk)`
+- Причина: после вылетов парсера приложение перестало запрашивать AllData и BLE sleep. Сон для UI берётся из уже существующей обычной БД SDK либо из Apple Health, и только как сумма минут.
+- Исправление: продуктовый обходной путь уже в коде. Полноценное чтение сна/HRV с часов не восстановлено.
+- Как избежать повторения: не описывать текущий сон как фазы с часов. Не запускать HRV dump, пока crash-guard отбрасывает `handleOneDayHRVData:`.
+- Статус проверки: ограничения подтверждены чтением кода. Данные конкретных часов в этой задаче не снимались.
+- Коммит или PR: ветка продукта `cursor/apple-health-ui-5c00` и последующая `cursor/watch-capability-diag-5c00`
+
+## Ранее — дубли Objective-C классов JL_BLEKit и JLDialUnit
+
+- Дата: описано в `Vendor/README.md`
+- Название: Class is implemented in both
+- Файл и место: линковка `JL_BLEKit.framework` и `JLDialUnit.framework`
+- Текст ошибки: runtime warning, что класс реализован в обеих библиотеках
+- Причина: статический `JL_BLEKit` и динамический `JLDialUnit` содержат одни и те же классы, включая `JL_Tools` и `JLModel_File`.
+- Исправление: линковать `Vendor/JL_BLEKit_NoDup.a`.
+- Как избежать повторения: после обновления vendor SDK заново собрать NoDup-архив скриптом из `Vendor/README.md`.
+- Статус проверки: правило подтверждено `Vendor/README.md` и `project.pbxproj`. Повторная сборка в этой задаче не выполнялась.
+- Коммит или PR: зафиксировано в `Vendor/README.md`
+
+## Ранее — TestFlight: Minimum iOS и отсутствующие dSYM
+
+- Дата: описано в `Docs/TESTFLIGHT_DSYM.md`
+- Название: установка TestFlight / Upload Symbols Failed
+- Файл и место: настройки сборки, сторонние frameworks
+- Текст ошибки: в документе приведены отказ установки из-за слишком высокого Minimum iOS и предупреждения Upload Symbols для vendor frameworks
+- Причина: Minimum iOS, совпавший с номером SDK Xcode (`26.2`), и отсутствие dSYM у предсобранных библиотек.
+- Исправление: в проекте deployment target `17.0`; dSYM класть в `Vendor/dSYMs/`, если поставщик их дал.
+- Как избежать повторения: не ставить Minimum iOS равным версии SDK Xcode; не считать предупреждение dSYM доказательством поломки своего кода.
+- Статус проверки: сведения взяты из `Docs/TESTFLIGHT_DSYM.md`. Новая загрузка в App Store Connect в этой задаче не выполнялась.
+- Коммит или PR: `Docs/TESTFLIGHT_DSYM.md`
+
+## Ранее — ранний вызов Veepoo SDK до готовности BLE
+
+- Дата: комментарий в `TamyrFlow/Services/BleService.swift`
+- Название: launch crash при раннем касании SDK
+- Файл и место: `TamyrFlow/Services/BleService.swift`
+- Текст ошибки: отдельный crash log в этой задаче не прикладывался. Комментарий кода: вызов до готовности UIKit/`CBCentralManager` может уронить процесс.
+- Причина: по комментарию кода, SDK нельзя создавать слишком рано.
+- Исправление: `configureSDKIfNeeded()` откладывается до первого кадра.
+- Как избежать повторения: не вызывать `VPBleCentralManage` / `VPPeripheralManage` из `init` приложения.
+- Статус проверки: подтверждено чтением комментария и кода. Новый launch-прогон не выполнялся.
+- Коммит или PR: текущий `BleService.swift`

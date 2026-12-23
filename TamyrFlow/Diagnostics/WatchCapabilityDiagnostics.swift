@@ -221,7 +221,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
         let stressType = model.stressType
         let hrvType = model.hrvType
         let glance = model.healthGlanceType
-        let cpu = model.CPUType
+        let cpu = model.cpuType
 
         return Snapshot(
             capturedAt: Date(),
@@ -249,7 +249,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
 
     /// VPPeripheralModel: 0 = ordinary sleep; 1/3 = precise sleep.
     /// VPDataBaseOperation: sleepType 0 → ordinary API; 1 → precise API.
-    private func ordinarySleepStatus(_ sleepType: NSInteger) -> SupportStatus {
+    private func ordinarySleepStatus(_ sleepType: Int) -> SupportStatus {
         switch sleepType {
         case 0: return .supported
         case 1, 3: return .unsupported
@@ -257,7 +257,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
         }
     }
 
-    private func preciseSleepStatus(_ sleepType: NSInteger) -> SupportStatus {
+    private func preciseSleepStatus(_ sleepType: Int) -> SupportStatus {
         switch sleepType {
         case 1, 3: return .supported
         case 0: return .unsupported
@@ -266,7 +266,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
     }
 
     /// VPPeripheralModel: 「压力，0/1为不支持」. Other values are not listed as supported codes.
-    private func stressStatus(_ stressType: NSUInteger) -> SupportStatus {
+    private func stressStatus(_ stressType: UInt) -> SupportStatus {
         switch stressType {
         case 0, 1: return .unsupported
         default: return .unknown
@@ -274,12 +274,12 @@ final class WatchCapabilityDiagnostics: ObservableObject {
     }
 
     /// VPPeripheralModel: non-zero hrvType means HRV function is present.
-    private func hrvStatus(_ hrvType: NSInteger) -> SupportStatus {
+    private func hrvStatus(_ hrvType: Int) -> SupportStatus {
         hrvType == 0 ? .unsupported : .supported
     }
 
-    /// VPPeripheralModel CPUType: 1 = JieLi; 3/4 = Zhongke. Other values undocumented here.
-    private func cpuTypeLabel(_ cpu: NSUInteger) -> String {
+    /// VPPeripheralModel cpuType (ObjC `CPUType`): 1 = JieLi; 3/4 = Zhongke. Other values undocumented here.
+    private func cpuTypeLabel(_ cpu: UInt) -> String {
         switch cpu {
         case 1: return "JieLi / 杰理 (документировано)"
         case 3, 4: return "Zhongke / 中科 (документировано)"
@@ -288,7 +288,7 @@ final class WatchCapabilityDiagnostics: ObservableObject {
     }
 
     /// VPPeripheralModel: 0 unsupported; 1 custom; 2 public.
-    private func healthGlanceLabel(_ value: NSUInteger) -> String {
+    private func healthGlanceLabel(_ value: UInt) -> String {
         switch value {
         case 0: return "Не поддерживается"
         case 1: return "定制功能"
