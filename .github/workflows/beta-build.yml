@@ -3,10 +3,15 @@ name: TamyrFlow Beta build
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tamyrflow-beta-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
