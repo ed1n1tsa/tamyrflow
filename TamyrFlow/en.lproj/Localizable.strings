@@ -953,4 +953,4 @@ Open the email and enter the code below.";
 "beta_test_ble_report" = "Bluetooth status report";
 "beta_test_ble_report_sub" = "Connection state without addresses, passwords, or personal data";
 
-"beta_test_metric_report_note" = "Metric sync status is included in the Bluetooth report without values."
+"beta_test_metric_report_note" = "Metric sync status is included in the Bluetooth report without values.";

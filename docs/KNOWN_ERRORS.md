@@ -304,6 +304,18 @@
 - Статус проверки: ошибку сообщил пользователь после сборки в Xcode. Повторная компиляция агентом не выполнялась. `xcodebuild` недоступен.
 - Коммит или PR: PR #27, ветка `cursor/ble-persistent-link-5c00`
 
+## 2026-12-24 — Copy Localizable.strings: нет `;` в конце записи
+
+- Дата: 2026-12-24
+- Название: Couldn't parse property list because the input data was in an invalid format
+- Файл и место: `TamyrFlow/en.lproj/Localizable.strings` строка 956, `TamyrFlow/ru.lproj/Localizable.strings` строка 952, `TamyrFlow/kk.lproj/Localizable.strings` строка 952
+- Текст ошибки: `Copy Localizable.strings` / `detected encoding of input file as Unicode (UTF-8)` / `validation failed: Couldn't parse property list because the input data was in an invalid format`. Пользователь сообщил 3 одинаковые ошибки при сборке Beta 1.1.1 (13) в Xcode после коммита `6ea1439`.
+- Причина: в коммите `6ea1439` в конец каждого `Localizable.strings` добавлена запись `beta_test_metric_report_note` без завершающей `;`. Кодировка UTF-8 была верной, сломан был синтаксис property list.
+- Исправление: в трёх файлах после значения добавлена `;`. Переводы не удалялись. Версия Beta остаётся `1.1.1` (13).
+- Как избежать повторения: перед commit проверять все `Localizable.strings` через `plutil -lint` или `python3 Scripts/lint_localizable_strings.py`. Та же проверка запускается в CI.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. После исправления все три файла прошли `python3 Scripts/lint_localizable_strings.py`. `plutil` в среде агента недоступен. Повторная сборка Xcode не выполнялась.
+- Коммит или PR: PR #27
+
 ## 2026-12-24 — Показатели: свайп показывает «отменено» и очищает карточки
 
 - Дата: 2026-12-24

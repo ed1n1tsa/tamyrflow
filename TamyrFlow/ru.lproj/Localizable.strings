@@ -949,4 +949,4 @@
 "beta_test_ble_report" = "Отчёт состояния Bluetooth";
 "beta_test_ble_report_sub" = "Состояние подключения без адресов, паролей и персональных данных";
 
-"beta_test_metric_report_note" = "Статус синхронизации показателей входит в Bluetooth-отчёт без самих значений."
+"beta_test_metric_report_note" = "Статус синхронизации показателей входит в Bluetooth-отчёт без самих значений.";
