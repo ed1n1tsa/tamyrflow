@@ -177,6 +177,14 @@ final class PulseService: ObservableObject {
 
             await loadFromSupabase()
             rebuildDerived()
+            #if TAMYRFLOW_BETA
+            MetricHistorySyncService.shared.noteManualSample(
+                metric: "heart_rate",
+                value: sample.bpm,
+                secondary: nil,
+                recordedAt: sample.date
+            )
+            #endif
             lastSyncDebug = parts.joined(separator: " · ")
             print("[PulseSync] \(lastSyncDebug)")
 

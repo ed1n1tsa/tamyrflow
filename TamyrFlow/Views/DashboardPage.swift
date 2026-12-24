@@ -8,6 +8,9 @@ struct DashboardPage: View {
     @Binding var selectedTab: MainTab
 
     @StateObject private var indicators: IndicatorsService
+    #if TAMYRFLOW_BETA
+    @ObservedObject private var metricSync = MetricHistorySyncService.shared
+    #endif
     @State private var activityPeriod: HomeActivityPeriod = .week
     @State private var showConnectWatch = false
     @State private var showMyWatch = false
@@ -44,6 +47,9 @@ struct DashboardPage: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .task {
                 await vm.performPullToRefresh(auth: auth)
+                #if TAMYRFLOW_BETA
+                await MetricHistorySyncService.shared.sync(reason: "home_task", force: false)
+                #endif
                 await indicators.refresh()
             }
             .onAppear {
@@ -53,6 +59,9 @@ struct DashboardPage: View {
                 // Never leave a stuck measuring HUD after Home pull.
                 vm.healthService.dismissMeasurementOverlay()
                 await vm.performPullToRefresh(auth: auth)
+                #if TAMYRFLOW_BETA
+                await MetricHistorySyncService.shared.sync(reason: "home_pull", force: true)
+                #endif
                 await indicators.refresh()
             }
             .id(language.code)
@@ -613,6 +622,11 @@ struct DashboardPage: View {
     }
 
     private var pulseValue: Int? {
+        #if TAMYRFLOW_BETA
+        if let sample = metricSync.latest["heart_rate"], (30...250).contains(sample.value) {
+            return Int(sample.value.rounded())
+        }
+        #endif
         if let hr = vm.healthService.heartRate?.value, (30...250).contains(hr) { return hr }
         if let last = vm.healthService.heartRateHistory.last?.value, last >= 30 {
             return Int(last.rounded())
@@ -630,6 +644,11 @@ struct DashboardPage: View {
 
     private var pulseStatLine: String {
         if pulseValue != nil {
+            #if TAMYRFLOW_BETA
+            if let sample = metricSync.latest["heart_rate"] {
+                return "\(L10n.Home.bpm) · \(PulseFormatters.relativeDateTime(sample.recordedAt))"
+            }
+            #endif
             if let trend = card(for: .heartRate)?.trendPercent {
                 return "\(L10n.Home.bpm) · \(String(format: "%+.0f%%", trend))"
             }
@@ -639,6 +658,11 @@ struct DashboardPage: View {
     }
 
     private var oxygenText: String {
+        #if TAMYRFLOW_BETA
+        if let sample = metricSync.latest["spo2"], sample.value > 0 {
+            return "\(Int(sample.value.rounded()))%"
+        }
+        #endif
         if let v = vm.healthService.oxygen?.value, v > 0 { return "\(v)%" }
         if let stored = card(for: .spo2)?.primaryValue, stored > 0 {
             return "\(Int(stored.rounded()))%"
@@ -647,6 +671,12 @@ struct DashboardPage: View {
     }
 
     private var pressureText: String {
+        #if TAMYRFLOW_BETA
+        if let sample = metricSync.latest["blood_pressure"],
+           sample.value > 0, let dia = sample.secondary, dia > 0 {
+            return "\(Int(sample.value.rounded()))/\(Int(dia.rounded()))"
+        }
+        #endif
         if let bp = vm.healthService.bloodPressure,
            bp.systolic > 0, bp.diastolic > 0 {
             return "\(bp.systolic)/\(bp.diastolic)"
@@ -661,6 +691,11 @@ struct DashboardPage: View {
     }
 
     private var temperatureText: String {
+        #if TAMYRFLOW_BETA
+        if let sample = metricSync.latest["temperature"], sample.value > 30 {
+            return String(format: "%.1f °C", sample.value)
+        }
+        #endif
         if let body = vm.healthService.temperature?.bodyTemperature, body > 30 {
             return String(format: "%.1f °C", body)
         }
@@ -677,6 +712,18 @@ struct DashboardPage: View {
         guard let card = card(for: kind), card.primaryValue != nil else {
             return L10n.Home.statsFromHistory
         }
+        #if TAMYRFLOW_BETA
+        let metric: String
+        switch kind {
+        case .spo2: metric = "spo2"
+        case .temperature: metric = "temperature"
+        case .bloodPressure: metric = "blood_pressure"
+        default: metric = kind.metricKey
+        }
+        if let sample = metricSync.latest[metric] {
+            return "\(unit) · \(PulseFormatters.relativeDateTime(sample.recordedAt))"
+        }
+        #endif
         if let trend = card.trendPercent {
             return "\(unit) · \(String(format: "%+.0f%%", trend))"
         }

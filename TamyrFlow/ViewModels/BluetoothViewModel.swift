@@ -50,6 +50,9 @@ final class BluetoothViewModel: ObservableObject {
                     self.healthService.syncTime()
                     Task { await self.bleService.readBatteryAsync() }
                     self.startRealtimeStepPolling()
+                    #if TAMYRFLOW_BETA
+                    Task { await MetricHistorySyncService.shared.sync(reason: "verified", force: true) }
+                    #endif
                 default:
                     break
                 }
@@ -136,6 +139,9 @@ final class BluetoothViewModel: ObservableObject {
 
     func attachAuth(_ auth: AuthService) {
         authService = auth
+        #if TAMYRFLOW_BETA
+        MetricHistorySyncService.shared.attach(ble: bleService, health: healthService, auth: auth)
+        #endif
     }
 
     /// Pull-to-refresh: battery + wiki realtime steps/kcal (+ safe sleep). No AutoHR pulse.
@@ -244,6 +250,7 @@ final class BluetoothViewModel: ObservableObject {
             bleService.prepareForBackgroundBLE()
             #if TAMYRFLOW_BETA
             bleService.reconcileSession(trigger: "foreground")
+            Task { await MetricHistorySyncService.shared.sync(reason: "foreground", force: false) }
             #endif
             if bleService.connectionStatus == .verified {
                 startRealtimeStepPolling()
@@ -277,5 +284,8 @@ final class BluetoothViewModel: ObservableObject {
         await bleService.readBatteryAsync()
         startRealtimeStepPolling()
         await syncActivityMetricsToCloud(auth: auth ?? authService)
+        #if TAMYRFLOW_BETA
+        await MetricHistorySyncService.shared.sync(reason: "launch", force: true)
+        #endif
     }
 }

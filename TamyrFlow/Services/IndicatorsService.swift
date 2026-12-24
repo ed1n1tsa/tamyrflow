@@ -12,6 +12,7 @@ final class IndicatorsService: ObservableObject {
     @Published var lastError: String?
 
     private let auth: AuthService
+    private var refreshTask: Task<Void, Never>?
 
     init(auth: AuthService) {
         self.auth = auth
@@ -36,6 +37,23 @@ final class IndicatorsService: ObservableObject {
     }
 
     func refresh() async {
+        #if TAMYRFLOW_BETA
+        if let refreshTask {
+            await refreshTask.value
+            return
+        }
+        let task = Task { await self.performRefresh() }
+        refreshTask = task
+        await task.value
+        if refreshTask == task {
+            refreshTask = nil
+        }
+        #else
+        await performRefresh()
+        #endif
+    }
+
+    private func performRefresh() async {
         guard let uid = auth.session?.user.id else {
             cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
             return
@@ -79,8 +97,15 @@ final class IndicatorsService: ObservableObject {
             }
             cards = built
         } catch {
+            #if TAMYRFLOW_BETA
+            if RequestCancellation.isCancellation(error) {
+                return
+            }
+            lastError = error.localizedDescription
+            #else
             lastError = error.localizedDescription
             cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
+            #endif
         }
     }
 

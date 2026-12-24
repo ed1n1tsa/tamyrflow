@@ -76,10 +76,11 @@ struct IndicatorsPageView: View {
         }
         .id(language.code)
         .task {
-            await service.refresh()
             #if TAMYRFLOW_BETA
+            await MetricHistorySyncService.shared.sync(reason: "indicators_task", force: false)
             sleepSync.loadSelectedDateFromDatabase()
             #endif
+            await service.refresh()
         }
         .onChange(of: isActive) { _, active in
             guard active else { return }
@@ -91,7 +92,12 @@ struct IndicatorsPageView: View {
                 Task { await service.refresh() }
             }
         }
-        .refreshable { await service.refresh() }
+        .refreshable {
+            #if TAMYRFLOW_BETA
+            await MetricHistorySyncService.shared.sync(reason: "indicators_pull", force: true)
+            #endif
+            await service.refresh()
+        }
         .sheet(isPresented: $showCalendar) {
             NavigationStack {
                 DatePicker(
@@ -250,8 +256,7 @@ struct IndicatorsPageView: View {
     }
 
     private var formattedRange: String {
-        let localeId = LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru"
-        let locale = Locale(identifier: localeId)
+        let locale = Locale(identifier: LanguageStoreBootstrap.code)
         let start = service.rangeStart
         let end = service.rangeEnd
         let cal = Calendar.current

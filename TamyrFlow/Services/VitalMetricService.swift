@@ -250,6 +250,16 @@ final class VitalMetricService: ObservableObject {
             parts.append("insert: \(inserted)")
             await loadFromSupabase()
             rebuildDerived()
+            #if TAMYRFLOW_BETA
+            if kind != .steps, kind != .sleep {
+                MetricHistorySyncService.shared.noteManualSample(
+                    metric: kind.metricKey,
+                    value: sample.value,
+                    secondary: sample.secondary,
+                    recordedAt: sample.date
+                )
+            }
+            #endif
             lastSyncDebug = parts.joined(separator: " · ")
             print("[VitalMetric] \(lastSyncDebug)")
 

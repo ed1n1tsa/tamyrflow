@@ -151,6 +151,7 @@
 - Фазы сна, время засыпания и пробуждения сейчас не сохраняются как отдельные поля.
 - Карточка Sleep скрыта из первого релиза Indicators: в `IndicatorsModels.firstReleaseCases` сон не входит, комментарий ссылается на небезопасный разбор accurate-sleep.
 - Историю пульса код пытается читать через `veepooSDK_readBasicDataWithDayNumber` и локальную БД SDK, без AllData. Насколько этот путь наполняется при включённом crash-guard, отдельно на устройстве в этой задаче не проверялось.
+- Beta `1.1.1` (13) для автоматической синхронизации читает только уже лежащие записи SDK: `veepooSDKGetOriginalDataWithDate`, `veepooSDKGetBloodDataWithDate`, `veepooSDKGetDeviceOxygenDataWithDate`, `veepooSDKGetDeviceTemperatureDataWithDate`. Новые измерения датчиками и `veepooSdkStartReadDeviceAllData` не запускаются. `handleOneDayOxygenData:` и `handleOneDayTemperatureData:` остаются закрытыми crash guard. `handleOneDayDailyData:` и `handleOneDayAllFiveMinuteData:` вне ручной синхронизации сна тоже не пропускают пакеты, поэтому чтение истории с часов этими командами сейчас небезопасно и не включалось. `veepooSDK_readOxygenDataWithDayNumber` в заголовке помечен как недействительный.
 
 Шаги и калории сейчас берутся realtime через `VPDataBaseOperation.veepooSDKGetStepData` (`Step` / `Dis` / `Cal`).
 

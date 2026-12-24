@@ -952,3 +952,5 @@ Open the email and enter the code below.";
 "watch_auto_connect_sub" = "Reconnect the saved watch without searching again";
 "beta_test_ble_report" = "Bluetooth status report";
 "beta_test_ble_report_sub" = "Connection state without addresses, passwords, or personal data";
+
+"beta_test_metric_report_note" = "Metric sync status is included in the Bluetooth report without values."
