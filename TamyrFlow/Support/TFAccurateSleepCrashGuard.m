@@ -2,6 +2,7 @@
 
 #import <objc/runtime.h>
 #import <stdatomic.h>
+#import <string.h>
 #import <VeepooBleSDK/VPAccurateSleepModel.h>
 #import <VeepooBleSDK/VPPeripheralManage.h>
 
@@ -44,8 +45,13 @@ static TFOneDaySleepIMP TFOriginalHandleOneDayAllSleepData = NULL;
 #endif
 static TFOneDaySleepIMP TFOriginalHandleOneDayAllFiveMinuteData = NULL;
 static TFOneDaySleepIMP TFOriginalHandleOneDayDailyData = NULL;
+static TFOneDaySleepIMP TFOriginalHandleOneDayOxygenData = NULL;
+static TFOneDaySleepIMP TFOriginalHandleOneDayTemperatureData = NULL;
 
 static atomic_bool TFControlledParseActive = false;
+static atomic_bool TFMetricHistoryReadActive = false;
+static atomic_int TFDayDumpDropCount = 0;
+static char TFLastDayDumpDrop[96] = {0};
 
 #pragma mark - NSString(Time) presence
 
@@ -120,6 +126,63 @@ BOOL TFIsControlledAccurateSleepParseActive(void) {
     return atomic_load(&TFControlledParseActive) ? YES : NO;
 }
 
+static BOOL TFEncodingIsOneObjectHandler(const char *encoding) {
+    if (encoding == NULL) {
+        return NO;
+    }
+    // instancetype methods: v@:@  or  v24@0:8@16
+    if (strcmp(encoding, "v@:@") == 0 || strcmp(encoding, "v24@0:8@16") == 0) {
+        return YES;
+    }
+    return NO;
+}
+
+BOOL TFMetricHistoryHandlerSignaturesMatch(void) {
+    Class manageClass = [VPPeripheralManage class];
+    Method oxygen = class_getInstanceMethod(manageClass, NSSelectorFromString(@"handleOneDayOxygenData:"));
+    Method temperature = class_getInstanceMethod(manageClass, NSSelectorFromString(@"handleOneDayTemperatureData:"));
+    if (oxygen == NULL || temperature == NULL) {
+        return NO;
+    }
+    return TFEncodingIsOneObjectHandler(method_getTypeEncoding(oxygen)) &&
+        TFEncodingIsOneObjectHandler(method_getTypeEncoding(temperature));
+}
+
+BOOL TFBeginControlledMetricHistoryRead(void) {
+    if (!TFMetricHistoryHandlerSignaturesMatch()) {
+        NSLog(@"[TamyrFlow] metric history read refused: handler signature mismatch");
+        return NO;
+    }
+    if (TFOriginalHandleOneDayOxygenData == NULL || TFOriginalHandleOneDayTemperatureData == NULL) {
+        NSLog(@"[TamyrFlow] metric history read refused: original handlers missing");
+        return NO;
+    }
+    atomic_store(&TFMetricHistoryReadActive, true);
+    NSLog(@"[TamyrFlow] metric history handlers opened");
+    return YES;
+}
+
+void TFEndControlledMetricHistoryRead(void) {
+    if (atomic_exchange(&TFMetricHistoryReadActive, false)) {
+        NSLog(@"[TamyrFlow] metric history handlers closed");
+    }
+}
+
+BOOL TFMetricHistoryReadIsActive(void) {
+    return atomic_load(&TFMetricHistoryReadActive) ? YES : NO;
+}
+
+NSInteger TFDroppedDayDumpCount(void) {
+    return atomic_load(&TFDayDumpDropCount);
+}
+
+NSString *TFLastDroppedDayDumpName(void) {
+    if (TFLastDayDumpDrop[0] == 0) {
+        return @"";
+    }
+    return [NSString stringWithUTF8String:TFLastDayDumpDrop] ?: @"";
+}
+
 #pragma mark - Sleep stubs / gated forward
 
 #if !TAMYRFLOW_BETA
@@ -140,9 +203,46 @@ static id TFDropAccurateSleepModelFactory(id self, SEL _cmd, NSData *data, NSInt
 }
 #endif
 
+static void TFNoteDroppedDayDump(SEL selector) {
+    atomic_fetch_add(&TFDayDumpDropCount, 1);
+    const char *name = sel_getName(selector);
+    if (name != NULL) {
+        strncpy(TFLastDayDumpDrop, name, sizeof(TFLastDayDumpDrop) - 1);
+        TFLastDayDumpDrop[sizeof(TFLastDayDumpDrop) - 1] = 0;
+    }
+}
+
 static void TFDropPacket(id self, SEL _cmd, id arg) {
     (void)arg;
+    TFNoteDroppedDayDump(_cmd);
     NSLog(@"[TamyrFlow] dropped Veepoo day-dump (%@) on %@", NSStringFromSelector(_cmd), NSStringFromClass([self class]));
+}
+
+/// Oxygen and temperature packets are forwarded only during a controlled Beta history read.
+/// The handlers take one object. HRV stays dropped. Sleep sync does not open these handlers.
+static void TFGateMetricDayPacket(id self, SEL _cmd, id arg, TFOneDaySleepIMP original, NSString *label) {
+    if (atomic_load(&TFMetricHistoryReadActive) && original) {
+        @try {
+            original(self, _cmd, arg);
+        } @catch (NSException *exception) {
+            NSLog(
+                @"[TamyrFlow] controlled %@ exception: %@ — %@",
+                label,
+                exception.name,
+                exception.reason ?: @""
+            );
+        }
+        return;
+    }
+    TFDropPacket(self, _cmd, arg);
+}
+
+static void TFGateOneDayOxygenData(id self, SEL _cmd, id arg) {
+    TFGateMetricDayPacket(self, _cmd, arg, TFOriginalHandleOneDayOxygenData, @"handleOneDayOxygenData");
+}
+
+static void TFGateOneDayTemperatureData(id self, SEL _cmd, id arg) {
+    TFGateMetricDayPacket(self, _cmd, arg, TFOriginalHandleOneDayTemperatureData, @"handleOneDayTemperatureData");
 }
 
 static void TFForwardOneDayPacket(id self, SEL _cmd, id arg, TFOneDaySleepIMP original, NSString *label) {
@@ -350,7 +450,15 @@ void TFInstallAccurateSleepCrashGuard(void) {
         }
 #endif
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayHRVData:"));
-        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayOxygenData:"));
+        previous = NULL;
+        if (TFReplaceInstanceIMP(
+            manageClass,
+            NSSelectorFromString(@"handleOneDayOxygenData:"),
+            (IMP)TFGateOneDayOxygenData,
+            &previous
+        )) {
+            TFOriginalHandleOneDayOxygenData = (TFOneDaySleepIMP)previous;
+        }
         previous = NULL;
         if (TFReplaceInstanceIMP(
             manageClass,
@@ -369,7 +477,15 @@ void TFInstallAccurateSleepCrashGuard(void) {
         )) {
             TFOriginalHandleOneDayAllFiveMinuteData = (TFOneDaySleepIMP)previous;
         }
-        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayTemperatureData:"));
+        previous = NULL;
+        if (TFReplaceInstanceIMP(
+            manageClass,
+            NSSelectorFromString(@"handleOneDayTemperatureData:"),
+            (IMP)TFGateOneDayTemperatureData,
+            &previous
+        )) {
+            TFOriginalHandleOneDayTemperatureData = (TFOneDaySleepIMP)previous;
+        }
 
         Class addManageClass = NSClassFromString(@"VPPeripheralAddManage");
         TFDropInstanceSelector(addManageClass, NSSelectorFromString(@"sdk_handleOneDayAllSleepData:"));

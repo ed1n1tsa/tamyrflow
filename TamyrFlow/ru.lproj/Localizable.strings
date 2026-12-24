@@ -281,6 +281,7 @@
 "home_sleep" = "Сон";
 "home_sleep_today" = "Сегодня";
 "home_sleep_duration_format" = "%d ч %d мин";
+"home_sleep_sync_watch" = "Синхронизируйте часы";
 "home_activity" = "Активность";
 "home_period_day" = "День";
 "home_period_week" = "Неделя";
@@ -950,3 +951,5 @@
 "beta_test_ble_report_sub" = "Состояние подключения без адресов, паролей и персональных данных";
 
 "beta_test_metric_report_note" = "Статус синхронизации показателей входит в Bluetooth-отчёт без самих значений.";
+"beta_test_history_check" = "Прочитать сохранённую историю с часов";
+"beta_test_history_check_sub" = "Один раз проверяет чтение кислорода и температуры. Датчики не запускаются. Значения в отчёт не попадают.";

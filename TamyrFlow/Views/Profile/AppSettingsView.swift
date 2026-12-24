@@ -13,6 +13,7 @@ struct AppSettingsView: View {
     #endif
     #if TAMYRFLOW_BETA
     @ObservedObject private var betaSync = BetaSleepSyncService.shared
+    @ObservedObject private var metricSync = MetricHistorySyncService.shared
     #endif
 
     var body: some View {
@@ -47,6 +48,7 @@ struct AppSettingsView: View {
                         sectionTitle(L10n.BetaTest.section)
                         betaTestingCard
                         betaBluetoothCard
+                        betaHistoryCheckCard
                         #endif
                     }
                     .padding(.horizontal, ProfileTheme.contentInset)
@@ -134,6 +136,36 @@ struct AppSettingsView: View {
             .profileCard()
         }
         .buttonStyle(.plain)
+    }
+
+    private var betaHistoryCheckCard: some View {
+        Button {
+            Task { await MetricHistorySyncService.shared.runControlledHistoryRead() }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform.path.ecg.rectangle")
+                    .foregroundStyle(ProfileTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(ProfileTheme.accent.opacity(0.16)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.BetaTest.historyCheck)
+                        .font(AppFont.interBold(15))
+                        .foregroundStyle(.white)
+                    Text(L10n.BetaTest.historyCheckSub)
+                        .font(AppFont.interBold(12))
+                        .foregroundStyle(ProfileTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if metricSync.isReading {
+                    ProgressView().tint(.white)
+                }
+            }
+            .padding(14)
+            .profileCard()
+        }
+        .buttonStyle(.plain)
+        .disabled(metricSync.isReading)
     }
 
     private var betaBluetoothCard: some View {

@@ -281,6 +281,7 @@
 "home_sleep" = "Ұйқы";
 "home_sleep_today" = "Бүгін";
 "home_sleep_duration_format" = "%d сағ %d мин";
+"home_sleep_sync_watch" = "Сағатты синхрондаңыз";
 "home_activity" = "Белсенділік";
 "home_period_day" = "Күн";
 "home_period_week" = "Апта";
@@ -950,3 +951,5 @@
 "beta_test_ble_report_sub" = "Мекенжай, құпиясөз және жеке деректерсіз қосылу күйі";
 
 "beta_test_metric_report_note" = "Көрсеткіштер синхрондау күйі Bluetooth есебіне мәндерсіз кіреді.";
+"beta_test_history_check" = "Сағаттан сақталған тарихты оқу";
+"beta_test_history_check_sub" = "Оттегі мен температура тарихын бір рет тексереді. Датчиктер іске қосылмайды. Мәндер есепке кірмейді.";

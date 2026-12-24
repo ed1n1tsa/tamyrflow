@@ -5,7 +5,10 @@ import Foundation
 import Supabase
 import VeepooBleSDK
 
-/// Reads already stored watch history. Does not start a sensor measurement and does not call AllData.
+/// Beta history sync. Does not start a sensor measurement and does not call AllData.
+/// Manual heart rate and blood pressure are requested with `readManualTestData`.
+/// Oxygen and temperature history use the dedicated Manage commands, and only
+/// while the crash-guard metric gate is open after a controlled Beta check.
 @MainActor
 final class MetricHistorySyncService: ObservableObject {
     static let shared = MetricHistorySyncService()
@@ -20,10 +23,15 @@ final class MetricHistorySyncService: ObservableObject {
 
     struct MetricStatus: Equatable {
         var supported: String
-        var historyAvailable: String
+        var historyReadSupported: String
+        var bandCommandExecuted: String
+        var callbackReceived: String
+        var callbackBlockedByGuard: String
+        var recordsBefore: Int
+        var recordsAfter: Int
         var source: String
-        var recordCount: Int
         var reason: String
+        var lastError: String
     }
 
     @Published private(set) var lastSuccessAt: Date?
@@ -31,17 +39,21 @@ final class MetricHistorySyncService: ObservableObject {
     @Published private(set) var lastError: String = ""
     @Published private(set) var statuses: [String: MetricStatus] = [:]
     @Published private(set) var latest: [String: LatestSample] = [:]
+    @Published private(set) var isReading = false
+    @Published private(set) var controlledReadConfirmed = false
 
     private var syncTask: Task<Void, Never>?
     private weak var ble: BleService?
     private weak var health: VeepooHealthService?
     private weak var auth: AuthService?
     private let staleAfter: TimeInterval = 15 * 60
+    private let confirmedKey = "tamyrflow.metric.history.controlledConfirmed"
 
     func attach(ble: BleService, health: VeepooHealthService, auth: AuthService) {
         self.ble = ble
         self.health = health
         self.auth = auth
+        controlledReadConfirmed = UserDefaults.standard.bool(forKey: confirmedKey)
         loadCache()
     }
 
@@ -53,7 +65,18 @@ final class MetricHistorySyncService: ObservableObject {
         if !force, let lastSuccessAt, Date().timeIntervalSince(lastSuccessAt) < staleAfter {
             return
         }
-        let task = Task { await self.performSync(reason: reason) }
+        let task = Task { await self.performSync(reason: reason, allowGatedHistory: self.controlledReadConfirmed) }
+        syncTask = task
+        await task.value
+        if syncTask == task { syncTask = nil }
+    }
+
+    /// Explicit Beta check. Opens oxygen and temperature handlers only for this read.
+    func runControlledHistoryRead() async {
+        if let syncTask {
+            await syncTask.value
+        }
+        let task = Task { await self.performSync(reason: "controlled_check", allowGatedHistory: true) }
         syncTask = task
         await task.value
         if syncTask == task { syncTask = nil }
@@ -77,19 +100,39 @@ final class MetricHistorySyncService: ObservableObject {
         lines.append("lastSuccess=\(lastSuccessAt.map { ISO8601DateFormatter().string(from: $0) } ?? "none")")
         lines.append("durationMs=\(lastDurationMs)")
         lines.append("lastError=\(lastError.isEmpty ? "none" : lastError)")
-        for metric in ["heart_rate", "spo2", "temperature", "blood_pressure"] {
+        lines.append("controlledReadConfirmed=\(controlledReadConfirmed ? "yes" : "no")")
+        lines.append("temperatureType=\(ble?.connectedDevice?.temperatureType ?? 0)")
+        lines.append("oxygenType=\(ble?.connectedDevice?.oxygenType ?? 0)")
+        lines.append("handlerSignatures=\(TFMetricHistoryHandlerSignaturesMatch() ? "one_object" : "mismatch")")
+        lines.append("guardDropCount=\(TFDroppedDayDumpCount())")
+        let dropped = TFLastDroppedDayDumpName() ?? ""
+        lines.append("lastDroppedHandler=\(dropped.isEmpty ? "none" : dropped)")
+        for metric in ["heart_rate", "temperature", "spo2", "blood_pressure"] {
             let status = statuses[metric]
             lines.append(
-                "\(metric) supported=\(status?.supported ?? "unknown") history=\(status?.historyAvailable ?? "unknown") source=\(status?.source ?? "none") records=\(status?.recordCount ?? 0) reason=\(status?.reason ?? "not_synced")"
+                "\(metric) supported=\(status?.supported ?? "unknown") historyRead=\(status?.historyReadSupported ?? "unknown") bandCommand=\(status?.bandCommandExecuted ?? "no") callback=\(status?.callbackReceived ?? "no") guardBlocked=\(status?.callbackBlockedByGuard ?? "no") recordsBefore=\(status?.recordsBefore ?? 0) recordsAfter=\(status?.recordsAfter ?? 0) source=\(status?.source ?? "none") reason=\(status?.reason ?? "not_synced") error=\(status?.lastError ?? "none")"
             )
         }
         return lines
     }
 
-    private func performSync(reason: String) async {
+    private struct BandTrace {
+        var executed = false
+        var callback = false
+        var blocked = false
+        var error = "none"
+        var records = 0
+    }
+
+    private func performSync(reason: String, allowGatedHistory: Bool) async {
         let started = Date()
         lastError = ""
-        defer { lastDurationMs = Int(Date().timeIntervalSince(started) * 1000) }
+        isReading = true
+        defer {
+            isReading = false
+            lastDurationMs = Int(Date().timeIntervalSince(started) * 1000)
+            TFEndControlledMetricHistoryRead()
+        }
 
         guard let auth, let uid = auth.session?.user.id.uuidString else {
             lastError = "signed_out"
@@ -100,8 +143,8 @@ final class MetricHistorySyncService: ObservableObject {
             loadCache()
             return
         }
-        if health.isExclusiveMeasuring {
-            lastError = "manual_measure_active"
+        if health.isExclusiveMeasuring || health.operation != .idle {
+            lastError = "watch_busy"
             return
         }
         if BetaSleepSyncService.shared.isSyncing {
@@ -112,8 +155,6 @@ final class MetricHistorySyncService: ObservableObject {
             lastError = "device_table_missing"
             return
         }
-        let deviceKey = ble.pairedDeviceName.isEmpty ? "paired" : "paired"
-        _ = deviceKey
         loadCache()
         let peripheralKey = currentDeviceKey()
         guard !peripheralKey.isEmpty else {
@@ -122,19 +163,105 @@ final class MetricHistorySyncService: ObservableObject {
         }
 
         let dayCount = max(1, min(Int(ble.connectedDevice?.saveDays ?? 3), 7))
-        var collected: [LatestSample] = []
-        collected.append(contentsOf: readHeart(tableID: tableID, dayCount: dayCount))
-        collected.append(contentsOf: readBloodPressure(tableID: tableID, dayCount: dayCount))
-        collected.append(contentsOf: readOxygen(tableID: tableID, dayCount: dayCount))
-        collected.append(contentsOf: readTemperature(tableID: tableID, dayCount: dayCount))
+        let beforeHeart = readHeart(tableID: tableID, dayCount: dayCount).count
+        let beforeBP = readBloodPressure(tableID: tableID, dayCount: dayCount).count
+        let beforeOxygen = readOxygen(tableID: tableID, dayCount: dayCount).count
+        let beforeTemp = readTemperature(tableID: tableID, dayCount: dayCount).count
 
-        updateStatuses(from: collected, dayCount: dayCount)
+        var heartTrace = BandTrace()
+        var bpTrace = BandTrace()
+        var oxygenTrace = BandTrace()
+        var tempTrace = BandTrace()
+        var manualSamples: [LatestSample] = []
+
+        let heartRead = await readManualStore(dataTypeRaw: 1 << 1, timeoutSeconds: 12)
+        heartTrace.executed = heartRead.executed
+        heartTrace.callback = heartRead.callback
+        heartTrace.error = heartRead.error
+        manualSamples.append(contentsOf: heartRead.samples.filter { $0.metric == "heart_rate" })
+        heartTrace.records = heartRead.samples.filter { $0.metric == "heart_rate" }.count
+
+        let bpRead = await readManualStore(dataTypeRaw: 1 << 0, timeoutSeconds: 12)
+        bpTrace.executed = bpRead.executed
+        bpTrace.callback = bpRead.callback
+        bpTrace.error = bpRead.error
+        manualSamples.append(contentsOf: bpRead.samples.filter { $0.metric == "blood_pressure" })
+        bpTrace.records = bpRead.samples.filter { $0.metric == "blood_pressure" }.count
+        // A manual blood-pressure record can also carry the heart rate measured with it.
+        let heartsFromBP = bpRead.samples.filter { $0.metric == "heart_rate" }
+        if !heartsFromBP.isEmpty {
+            manualSamples.append(contentsOf: heartsFromBP)
+            heartTrace.records += heartsFromBP.count
+        }
+
+        let dropsBeforeGate = TFDroppedDayDumpCount()
+        if allowGatedHistory {
+            if TFBeginControlledMetricHistoryRead() {
+                oxygenTrace = await readOxygenFromWatch()
+                tempTrace = await readTemperatureFromWatch()
+                TFEndControlledMetricHistoryRead()
+            } else {
+                oxygenTrace.error = "handler_signature_or_original_missing"
+                tempTrace.error = "handler_signature_or_original_missing"
+                lastError = "metric_gate_refused"
+            }
+        } else {
+            oxygenTrace.error = "awaiting_controlled_check"
+            tempTrace.error = "awaiting_controlled_check"
+        }
+        let dropsAfter = TFDroppedDayDumpCount()
+        if dropsAfter > dropsBeforeGate {
+            let dropped = TFLastDroppedDayDumpName() ?? ""
+            if dropped.contains("Oxygen") { oxygenTrace.blocked = true }
+            if dropped.contains("Temperature") { tempTrace.blocked = true }
+            if dropped.contains("FiveMinute") || dropped.contains("Daily") {
+                heartTrace.blocked = true
+                bpTrace.blocked = true
+            }
+        }
+
+        let dbHeart = readHeart(tableID: tableID, dayCount: dayCount)
+        let dbBP = readBloodPressure(tableID: tableID, dayCount: dayCount)
+        let dbOxygen = readOxygen(tableID: tableID, dayCount: dayCount)
+        let dbTemp = readTemperature(tableID: tableID, dayCount: dayCount)
+        var collected = manualSamples
+        collected.append(contentsOf: dbHeart)
+        collected.append(contentsOf: dbBP)
+        collected.append(contentsOf: dbOxygen)
+        collected.append(contentsOf: dbTemp)
+
+        let afterHeart = dbHeart.count
+        let afterBP = dbBP.count
+        let afterOxygen = dbOxygen.count
+        let afterTemp = dbTemp.count
+
+        updateStatuses(
+            heart: heartTrace,
+            bloodPressure: bpTrace,
+            oxygen: oxygenTrace,
+            temperature: tempTrace,
+            before: (beforeHeart, beforeBP, beforeOxygen, beforeTemp),
+            after: (afterHeart, afterBP, afterOxygen, afterTemp),
+            allowGatedHistory: allowGatedHistory
+        )
+
         for sample in collected {
             if let current = latest[sample.metric], current.recordedAt > sample.recordedAt { continue }
             latest[sample.metric] = sample
         }
-        // Keep a newer manual measurement if the watch database has nothing newer.
         saveCache(userID: uid, deviceKey: peripheralKey)
+
+        if reason == "controlled_check",
+           oxygenTrace.error != "handler_signature_or_original_missing",
+           tempTrace.error != "handler_signature_or_original_missing",
+           !oxygenTrace.blocked,
+           !tempTrace.blocked,
+           oxygenTrace.error != "timeout",
+           tempTrace.error != "timeout",
+           ble.isWatchSessionReady {
+            controlledReadConfirmed = true
+            UserDefaults.standard.set(true, forKey: confirmedKey)
+        }
 
         do {
             try await persist(collected, userID: uid, auth: auth)
@@ -148,6 +275,154 @@ final class MetricHistorySyncService: ObservableObject {
             }
         }
         _ = reason
+    }
+
+    private struct ManualRead {
+        var executed = false
+        var callback = false
+        var error = "none"
+        var samples: [LatestSample] = []
+    }
+
+    private func readManualStore(dataTypeRaw: UInt, timeoutSeconds: UInt64) async -> ManualRead {
+        guard let manager = VPBleCentralManage.sharedBleManager()?.peripheralManage else {
+            return ManualRead(error: "manager_missing")
+        }
+        guard manager.responds(to: NSSelectorFromString("readManualTestDataWithTimestamp:dataType:result:")) else {
+            return ManualRead(error: "manual_selector_missing")
+        }
+        let dataType = VPManualTestDataType(rawValue: dataTypeRaw)
+        return await withCheckedContinuation { continuation in
+            var resumed = false
+            let finish: (ManualRead) -> Void = { result in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: result)
+            }
+            var read = ManualRead(executed: true)
+            let started = TFTryObjC {
+                manager.readManualTestData(withTimestamp: 0, dataType: dataType) { model in
+                    Task { @MainActor in
+                        read.callback = true
+                        read.samples = Self.samples(fromManual: model)
+                        finish(read)
+                    }
+                }
+            }
+            if !started {
+                finish(ManualRead(executed: true, error: "manual_exception"))
+                return
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
+                var timed = read
+                if !timed.callback { timed.error = "timeout" }
+                finish(timed)
+            }
+        }
+    }
+
+    private static func samples(fromManual model: VPManualTestDataModel?) -> [LatestSample] {
+        guard let model else { return [] }
+        let rows: [VPManualBloodPressureModel]
+        if let typed = model.bloodPressureArr as? [VPManualBloodPressureModel] {
+            rows = typed
+        } else if let array = model.bloodPressureArr as NSArray? {
+            rows = array.compactMap { $0 as? VPManualBloodPressureModel }
+        } else {
+            rows = []
+        }
+        var samples: [LatestSample] = []
+        for row in rows {
+            let date = Date(timeIntervalSince1970: TimeInterval(row.timestamp))
+            let heart = Double(row.heart)
+            if (30...250).contains(heart) {
+                samples.append(LatestSample(metric: "heart_rate", value: heart, secondary: nil, recordedAt: date, source: "watch_manual_store"))
+            }
+            let systolic = Double(row.h_bp)
+            let diastolic = Double(row.l_bp)
+            if systolic >= 60, systolic <= 250, diastolic >= 30, diastolic <= 180 {
+                samples.append(LatestSample(metric: "blood_pressure", value: systolic, secondary: diastolic, recordedAt: date, source: "watch_manual_store"))
+            }
+        }
+        return samples
+    }
+
+    private func readOxygenFromWatch() async -> BandTrace {
+        let oxygenType = ble?.connectedDevice?.oxygenType ?? 0
+        guard oxygenType != 0 else {
+            return BandTrace(error: "oxygen_unsupported")
+        }
+        guard let manager = VPBleCentralManage.sharedBleManager()?.peripheralManage as? VPPeripheralManage else {
+            return BandTrace(error: "manager_missing")
+        }
+        return await waitForReadState(timeoutSeconds: 45, label: "oxygen") { finish in
+            manager.veepooSdkStartReadDeviceOxygenData { state, _, _, _ in
+                Task { @MainActor in
+                    finish(state.rawValue)
+                }
+            }
+        }
+    }
+
+    private func readTemperatureFromWatch() async -> BandTrace {
+        let temperatureType = ble?.connectedDevice?.temperatureType ?? 0
+        if temperatureType == 0 {
+            return BandTrace(error: "temperature_unsupported")
+        }
+        if temperatureType == 5 {
+            // Header and the Manage implementation compare temperatureType with 5.
+            // Dedicated temperature read is not used. AllData is not started here.
+            return BandTrace(error: "temperature_type_5_requires_alldata")
+        }
+        guard let manager = VPBleCentralManage.sharedBleManager()?.peripheralManage as? VPPeripheralManage else {
+            return BandTrace(error: "manager_missing")
+        }
+        return await waitForReadState(timeoutSeconds: 45, label: "temperature") { finish in
+            manager.veepooSdkStartReadDeviceTemperatureData { state, _, _, _ in
+                Task { @MainActor in
+                    finish(state.rawValue)
+                }
+            }
+        }
+    }
+
+    private func waitForReadState(
+        timeoutSeconds: UInt64,
+        label: String,
+        start: (@escaping (Int) -> Void) -> Void
+    ) async -> BandTrace {
+        await withCheckedContinuation { continuation in
+            var resumed = false
+            var trace = BandTrace(executed: true)
+            let finish: (BandTrace) -> Void = { result in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: result)
+            }
+            let started = TFTryObjC {
+                start { raw in
+                    if raw == 2 {
+                        trace.callback = true
+                        finish(trace)
+                    } else if raw == 3 {
+                        trace.callback = true
+                        trace.error = "\(label)_invalid"
+                        finish(trace)
+                    }
+                }
+            }
+            if !started {
+                finish(BandTrace(executed: true, error: "\(label)_exception"))
+                return
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
+                var timed = trace
+                if !timed.callback { timed.error = "timeout" }
+                finish(timed)
+            }
+        }
     }
 
     private func readHeart(tableID: String, dayCount: Int) -> [LatestSample] {
@@ -254,44 +529,91 @@ final class MetricHistorySyncService: ObservableObject {
         return samples
     }
 
-    private func updateStatuses(from samples: [LatestSample], dayCount: Int) {
-        let grouped = Dictionary(grouping: samples, by: \.metric)
-        statuses["heart_rate"] = MetricStatus(
+    private func updateStatuses(
+        heart: BandTrace,
+        bloodPressure: BandTrace,
+        oxygen: BandTrace,
+        temperature: BandTrace,
+        before: (Int, Int, Int, Int),
+        after: (Int, Int, Int, Int),
+        allowGatedHistory: Bool
+    ) {
+        let temperatureType = ble?.connectedDevice?.temperatureType ?? 0
+        let oxygenType = ble?.connectedDevice?.oxygenType ?? 0
+        statuses["heart_rate"] = status(
             supported: "yes",
-            historyAvailable: "sdk_db_only",
-            source: grouped["heart_rate"] == nil ? "none" : "sdk_db_original",
-            recordCount: grouped["heart_rate"]?.count ?? 0,
-            reason: grouped["heart_rate"] == nil ? "no_saved_records_band_read_blocked_by_crash_guard" : "ok"
+            history: "manual_store_yes_basic_day_command_stub",
+            trace: heart,
+            before: before.0,
+            after: after.0,
+            emptyReason: heart.callback ? "manual_store_empty_five_minute_not_requested" : "manual_store_no_callback"
         )
-        statuses["blood_pressure"] = MetricStatus(
+        statuses["blood_pressure"] = status(
             supported: "unknown_until_records",
-            historyAvailable: "sdk_db_only",
-            source: grouped["blood_pressure"] == nil ? "none" : "sdk_db_blood",
-            recordCount: grouped["blood_pressure"]?.count ?? 0,
-            reason: grouped["blood_pressure"] == nil ? "no_saved_records_band_read_blocked_by_crash_guard" : "ok"
+            history: "manual_store_yes_basic_day_command_stub",
+            trace: bloodPressure,
+            before: before.1,
+            after: after.1,
+            emptyReason: bloodPressure.callback ? "manual_store_empty_five_minute_not_requested" : "manual_store_no_callback"
         )
-        statuses["spo2"] = MetricStatus(
-            supported: "manual_measure_yes",
-            historyAvailable: "sdk_db_read_handler_dropped",
-            source: grouped["spo2"] == nil ? "none" : "sdk_db_oxygen",
-            recordCount: grouped["spo2"]?.count ?? 0,
-            reason: grouped["spo2"] == nil ? "oxygen_day_handler_dropped" : "ok"
+        statuses["spo2"] = status(
+            supported: oxygenType == 0 ? "no" : "yes",
+            history: "dedicated_oxygen_command",
+            trace: oxygen,
+            before: before.2,
+            after: after.2,
+            emptyReason: allowGatedHistory ? (oxygen.callback ? "no_saved_records" : oxygen.error) : "awaiting_controlled_check"
         )
-        statuses["temperature"] = MetricStatus(
-            supported: (ble?.connectedDevice?.temperatureType ?? 0) == 0 ? "no" : "yes",
-            historyAvailable: "sdk_db_read_handler_dropped",
-            source: grouped["temperature"] == nil ? "none" : "sdk_db_temperature",
-            recordCount: grouped["temperature"]?.count ?? 0,
-            reason: grouped["temperature"] == nil ? "temperature_day_handler_dropped" : "ok"
+        statuses["temperature"] = status(
+            supported: temperatureType == 0 ? "no" : "yes",
+            history: temperatureType == 5 ? "type_5_alldata_not_started" : "dedicated_temperature_command",
+            trace: temperature,
+            before: before.3,
+            after: after.3,
+            emptyReason: allowGatedHistory ? (temperature.callback ? "no_saved_records" : temperature.error) : "awaiting_controlled_check"
         )
-        _ = dayCount
+    }
+
+    private func status(
+        supported: String,
+        history: String,
+        trace: BandTrace,
+        before: Int,
+        after: Int,
+        emptyReason: String
+    ) -> MetricStatus {
+        let source: String
+        if after > 0 {
+            source = "watch_or_sdk_db"
+        } else {
+            source = "none"
+        }
+        let reason: String
+        if after > 0 {
+            reason = "ok"
+        } else if trace.blocked {
+            reason = "callback_blocked_by_crash_guard"
+        } else {
+            reason = emptyReason
+        }
+        return MetricStatus(
+            supported: supported,
+            historyReadSupported: history,
+            bandCommandExecuted: trace.executed ? "yes" : "no",
+            callbackReceived: trace.callback ? "yes" : "no",
+            callbackBlockedByGuard: trace.blocked ? "yes" : "no",
+            recordsBefore: before,
+            recordsAfter: after,
+            source: source,
+            reason: reason,
+            lastError: trace.error
+        )
     }
 
     private func persist(_ samples: [LatestSample], userID: String, auth: AuthService) async throws {
         guard !samples.isEmpty else { return }
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        // Newest first, cap writes so one sync cannot flood the network.
         let newest = samples.sorted { $0.recordedAt > $1.recordedAt }
         var written = 0
         for sample in newest {

@@ -285,6 +285,7 @@
 "home_sleep" = "Sleep";
 "home_sleep_today" = "Today";
 "home_sleep_duration_format" = "%d h %d min";
+"home_sleep_sync_watch" = "Sync the watch";
 "home_activity" = "Activity";
 "home_period_day" = "Day";
 "home_period_week" = "Week";
@@ -954,3 +955,5 @@ Open the email and enter the code below.";
 "beta_test_ble_report_sub" = "Connection state without addresses, passwords, or personal data";
 
 "beta_test_metric_report_note" = "Metric sync status is included in the Bluetooth report without values.";
+"beta_test_history_check" = "Read saved history from the watch";
+"beta_test_history_check_sub" = "Checks oxygen and temperature history once. Sensors are not started. Values are not included in the report.";

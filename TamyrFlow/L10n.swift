@@ -27,6 +27,7 @@ enum L10n {
         static var sleep: String { tr("home_sleep") }
         static var sleepToday: String { tr("home_sleep_today") }
         static var sleepDurationFormat: String { tr("home_sleep_duration_format") }
+        static var sleepSyncWatch: String { tr("home_sleep_sync_watch") }
         static var activity: String { tr("home_activity") }
         static var periodDay: String { tr("home_period_day") }
         static var periodWeek: String { tr("home_period_week") }
@@ -425,6 +426,8 @@ enum L10n {
         static var shareSub: String { tr("beta_test_share_sub") }
         static var bleReport: String { tr("beta_test_ble_report") }
         static var bleReportSub: String { tr("beta_test_ble_report_sub") }
+        static var historyCheck: String { tr("beta_test_history_check") }
+        static var historyCheckSub: String { tr("beta_test_history_check_sub") }
     }
     #endif
 
