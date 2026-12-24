@@ -1,5 +1,6 @@
 #if TAMYRFLOW_BETA
 import Auth
+import Combine
 import Foundation
 import Supabase
 import VeepooBleSDK

@@ -304,6 +304,18 @@
 - Статус проверки: ошибку сообщил пользователь после сборки в Xcode. Повторная компиляция агентом не выполнялась. `xcodebuild` недоступен.
 - Коммит или PR: PR #27, ветка `cursor/ble-persistent-link-5c00`
 
+## 2026-12-24 — MetricHistorySyncService: нет import Combine
+
+- Дата: 2026-12-24
+- Название: Static subscript `subscript(_enclosingInstance:wrapped:storage:)` is not available due to missing import of defining module `Combine`
+- Файл и место: `TamyrFlow/Services/MetricHistorySyncService.swift`, свойства `@Published`
+- Текст ошибки: пользователь сообщил 36 ошибок при сборке Beta 1.1.1 (13) после коммита `5000fe4`. Видимая ошибка: `Static subscript 'subscript(_enclosingInstance:wrapped:storage:)' is not available due to missing import of defining module 'Combine'`.
+- Причина: новый сервис объявляет `ObservableObject` и `@Published`, но импортировал `Foundation`, `Auth`, `Supabase` и `VeepooBleSDK` без `Combine`. `@Published` объявлен в Combine. `swiftc -frontend -parse` эту ошибку не видит.
+- Исправление: в `MetricHistorySyncService.swift` добавлен `import Combine`. В `IndicatorsService.swift`, `PulseService.swift` и `VitalMetricService.swift` добавлен `import Auth`, потому что они читают `session.user` при `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY`. Версия Beta остаётся `1.1.1` (13).
+- Как избежать повторения: файл с `@Published` должен импортировать `Combine`. Не считать успешный `-parse` доказательством компиляции. Сборку Beta проверять через `xcodebuild` или CI.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. Локальный `xcodebuild` в среде агента недоступен. Добавлена CI-сборка `TamyrFlow-Beta` на macOS.
+- Коммит или PR: PR #27
+
 ## 2026-12-24 — Copy Localizable.strings: нет `;` в конце записи
 
 - Дата: 2026-12-24
