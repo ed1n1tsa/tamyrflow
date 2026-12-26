@@ -11,7 +11,7 @@ enum IndicatorsPeriod: Int, CaseIterable, Identifiable, Hashable {
     var dayCount: Int { rawValue }
 }
 
-enum IndicatorKind: String, CaseIterable, Identifiable, Hashable {
+enum IndicatorKind: String, CaseIterable, Identifiable, Hashable, Codable {
     case heartRate
     case spo2
     case temperature
@@ -63,7 +63,7 @@ enum IndicatorKind: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-struct IndicatorDayPoint: Identifiable, Equatable {
+struct IndicatorDayPoint: Identifiable, Equatable, Codable {
     var id: String { dayKey }
     /// yyyy-MM-dd
     let dayKey: String
@@ -72,7 +72,7 @@ struct IndicatorDayPoint: Identifiable, Equatable {
     let valueSecondary: Double?
 }
 
-struct IndicatorCardModel: Identifiable, Equatable {
+struct IndicatorCardModel: Identifiable, Equatable, Codable {
     var id: IndicatorKind { kind }
     let kind: IndicatorKind
     /// Latest / representative value for the period.

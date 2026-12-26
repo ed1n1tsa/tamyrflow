@@ -11,6 +11,7 @@ struct DashboardPage: View {
     #if TAMYRFLOW_BETA
     @ObservedObject private var metricSync = MetricHistorySyncService.shared
     @ObservedObject private var sleepSync = BetaSleepSyncService.shared
+    @ObservedObject private var watchSync = WatchFullSyncService.shared
     @State private var showSleep = false
     #endif
     @State private var activityPeriod: HomeActivityPeriod = .week
@@ -53,15 +54,17 @@ struct DashboardPage: View {
             .task {
                 #if TAMYRFLOW_BETA
                 metricSync.loadCache()
-                #endif
-                await vm.performPullToRefresh(auth: auth)
-                await indicators.refresh()
-                #if TAMYRFLOW_BETA
                 sleepSync.loadLatestStoredSleepForHome()
-                await metricSync.sync(reason: "home_task", force: false)
-                await indicators.refresh()
+                #else
+                await vm.performPullToRefresh(auth: auth)
                 #endif
+                await indicators.refresh()
             }
+            #if TAMYRFLOW_BETA
+            .onChange(of: watchSync.finishedAt) { _, _ in
+                Task { await indicators.refresh() }
+            }
+            #endif
             .onAppear {
                 Task { await indicators.refresh() }
                 #if TAMYRFLOW_BETA
@@ -73,14 +76,6 @@ struct DashboardPage: View {
                 vm.healthService.dismissMeasurementOverlay()
                 await vm.performPullToRefresh(auth: auth)
                 await indicators.refresh()
-                #if TAMYRFLOW_BETA
-                sleepSync.loadLatestStoredSleepForHome()
-                // The watch answers slowly, so it does not hold the pull indicator.
-                Task {
-                    await metricSync.sync(reason: "home_pull", force: true)
-                    await indicators.refresh()
-                }
-                #endif
             }
             .id(language.code)
             .navigationDestination(isPresented: $showMyWatch) {
@@ -166,11 +161,15 @@ struct DashboardPage: View {
                     .foregroundStyle(ProfileTheme.connected)
 
                 // Own row so “Sync: Today, 18:23” is never clipped by battery/chevron.
+                #if TAMYRFLOW_BETA
+                WatchSyncStatusView(font: AppFont.interBold(11), color: ProfileTheme.accentSoft)
+                #else
                 Label(syncLabel, systemImage: "arrow.triangle.2.circlepath")
                     .font(AppFont.interBold(11))
                     .foregroundStyle(ProfileTheme.accentSoft)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -193,6 +192,11 @@ struct DashboardPage: View {
                     .font(AppFont.interBold(12))
                     .foregroundStyle(ProfileTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                #if TAMYRFLOW_BETA
+                if watchSync.lastCompleteAt != nil {
+                    WatchSyncStatusView(font: AppFont.interBold(11), color: ProfileTheme.accentSoft)
+                }
+                #endif
 
                 HStack(spacing: 8) {
                     Button { showConnectWatch = true } label: {
@@ -282,7 +286,7 @@ struct DashboardPage: View {
                     smallMetricCard(
                         title: L10n.Home.temperature,
                         value: temperatureText,
-                        subtitle: statSubtitle(for: .temperature, unit: "°C"),
+                        subtitle: statSubtitle(for: .temperature, unit: temperatureUnit),
                         tint: Color(red: 1.0, green: 0.55, blue: 0.2),
                         icon: "thermometer.medium"
                     )
@@ -408,8 +412,25 @@ struct DashboardPage: View {
         )
     }
 
+    /// Beta shows °C next to the value, so the line below holds only the time.
+    private var temperatureUnit: String {
+        #if TAMYRFLOW_BETA
+        ""
+        #else
+        "°C"
+        #endif
+    }
+
+    private var knownSteps: Int? {
+        #if TAMYRFLOW_BETA
+        vm.healthService.todaySteps ?? metricSync.todayActivity?.steps
+        #else
+        vm.healthService.todaySteps
+        #endif
+    }
+
     private var stepsCard: some View {
-        let steps = vm.healthService.todaySteps
+        let steps = knownSteps
         let target = 10_000
         let ratio = steps.map { min(1, Double($0) / Double(target)) } ?? 0
 
@@ -840,7 +861,7 @@ struct DashboardPage: View {
     #endif
 
     private var todayStepsValue: Int {
-        if let live = vm.healthService.todaySteps, live > 0 { return live }
+        if let live = knownSteps, live > 0 { return live }
         if let series = card(for: .steps)?.series,
            let today = series.last(where: { Calendar.current.isDateInToday($0.date) }),
            today.value > 0 {

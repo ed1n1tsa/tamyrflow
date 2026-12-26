@@ -46,13 +46,17 @@ final class BluetoothViewModel: ObservableObject {
                     self.postConnectMetricsTask?.cancel()
                     self.stopRealtimeStepPolling()
                 case .verified:
-                    // Connect: time + battery + realtime steps only. Never AllData / band sleep (SDK crash).
+                    // Connect: time + battery + realtime steps. AllData only in Beta, through WatchFullSyncService.
                     self.healthService.syncTime()
-                    Task { await self.bleService.readBatteryAsync() }
-                    self.startRealtimeStepPolling()
                     #if TAMYRFLOW_BETA
-                    Task { await MetricHistorySyncService.shared.sync(reason: "verified", force: true) }
+                    Task {
+                        await self.bleService.readBatteryAsync()
+                        await WatchFullSyncService.shared.sync(.connected)
+                    }
+                    #else
+                    Task { await self.bleService.readBatteryAsync() }
                     #endif
+                    self.startRealtimeStepPolling()
                 default:
                     break
                 }
@@ -69,6 +73,13 @@ final class BluetoothViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+
+        #if TAMYRFLOW_BETA
+        WatchFullSyncService.shared.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        #endif
 
         // During «Измерить» pause step poll so the band is free (client DeviceBusy fix).
         healthService.$isExclusiveMeasuring
@@ -116,6 +127,15 @@ final class BluetoothViewModel: ObservableObject {
         return "-"
     }
 
+    /// When the watch data was last read completely.
+    var lastWatchSyncAt: Date? {
+        #if TAMYRFLOW_BETA
+        WatchFullSyncService.shared.lastCompleteAt
+        #else
+        healthService.lastDailySyncAt
+        #endif
+    }
+
     var currentDeviceAddress: String {
         bleService.connectedDevice?.deviceAddress ?? "-"
     }
@@ -140,7 +160,7 @@ final class BluetoothViewModel: ObservableObject {
     func attachAuth(_ auth: AuthService) {
         authService = auth
         #if TAMYRFLOW_BETA
-        MetricHistorySyncService.shared.attach(ble: bleService, health: healthService, auth: auth)
+        WatchFullSyncService.shared.attach(ble: bleService, health: healthService, auth: auth)
         #endif
     }
 
@@ -153,12 +173,13 @@ final class BluetoothViewModel: ObservableObject {
 
         guard bleService.connectionStatus == .verified, healthService.isConnected else { return }
         #if TAMYRFLOW_BETA
-        guard !WatchBleGate.isAllDataRunning else { return }
-        #endif
-
+        // The card shows the progress, so the pull does not wait for the watch.
+        Task { await WatchFullSyncService.shared.sync(.pull) }
+        #else
         healthService.syncTime()
         await bleService.readBatteryAsync()
         await syncActivityMetricsToCloud(auth: auth ?? authService)
+        #endif
         if healthService.measurementHUD != nil {
             healthService.dismissMeasurementOverlay()
         }
@@ -206,8 +227,12 @@ final class BluetoothViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: delayNanoseconds)
             guard !Task.isCancelled, let self else { return }
             guard self.bleService.connectionStatus == .verified else { return }
+            #if TAMYRFLOW_BETA
+            await WatchFullSyncService.shared.sync(.connected)
+            #else
             await self.bleService.readBatteryAsync()
             await self.syncActivityMetricsToCloud()
+            #endif
         }
     }
 
@@ -227,12 +252,15 @@ final class BluetoothViewModel: ObservableObject {
                     continue
                 }
                 #if TAMYRFLOW_BETA
-                if WatchBleGate.isAllDataRunning {
+                if WatchBleGate.isBusy {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     continue
                 }
                 #endif
                 let totals = await self.healthService.fetchRealtimeStepTotals()
+                #if TAMYRFLOW_BETA
+                MetricHistorySyncService.shared.noteActivity(totals)
+                #endif
                 if let auth = self.authService, auth.session != nil {
                     await WatchMetricsBridge.persistBandDayTotals(
                         auth: auth,
@@ -259,13 +287,16 @@ final class BluetoothViewModel: ObservableObject {
             bleService.prepareForBackgroundBLE()
             #if TAMYRFLOW_BETA
             bleService.reconcileSession(trigger: "foreground")
-            Task { await MetricHistorySyncService.shared.sync(reason: "foreground", force: false) }
+            WatchFullSyncService.shared.setAppActive(true)
             #endif
             if bleService.connectionStatus == .verified {
                 startRealtimeStepPolling()
             }
         } else {
             stopRealtimeStepPolling()
+            #if TAMYRFLOW_BETA
+            WatchFullSyncService.shared.setAppActive(false)
+            #endif
             // Do not disconnect — bluetooth-central + SDK automaticConnection reclaim silently.
             bleService.prepareForBackgroundBLE()
         }
@@ -289,12 +320,15 @@ final class BluetoothViewModel: ObservableObject {
         guard bleService.isBluetoothOn else { return }
         guard bleService.connectionStatus == .verified, healthService.isConnected else { return }
 
+        #if TAMYRFLOW_BETA
+        // The watch sync reads battery and steps itself, one command after another.
+        startRealtimeStepPolling()
+        await WatchFullSyncService.shared.sync(.launch)
+        #else
         healthService.syncTime()
         await bleService.readBatteryAsync()
         startRealtimeStepPolling()
         await syncActivityMetricsToCloud(auth: auth ?? authService)
-        #if TAMYRFLOW_BETA
-        await MetricHistorySyncService.shared.sync(reason: "launch", force: true)
         #endif
     }
 }

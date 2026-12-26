@@ -108,7 +108,7 @@ final class BetaSleepSyncService: ObservableObject {
         }
     }
 
-    struct HomeSleepSummary: Equatable {
+    struct HomeSleepSummary: Codable, Equatable {
         var date: Date
         var dateText: String
         var minutes: Int
@@ -122,7 +122,11 @@ final class BetaSleepSyncService: ObservableObject {
     /// Uses one segment, the one with the latest wake time, and does not sum segments.
     func loadLatestStoredSleepForHome() {
         guard let model = bleService?.connectedDevice, bleService?.connectionStatus == .verified else {
+            #if TAMYRFLOW_BETA
+            homeSleep = MetricHistorySyncService.shared.load("sleep")
+            #else
             homeSleep = nil
+            #endif
             return
         }
         let saveDays = max(Int(model.saveDays), 0)
@@ -148,14 +152,13 @@ final class BetaSleepSyncService: ObservableObject {
             }
         }
         homeSleep = best
+        #if TAMYRFLOW_BETA
+        if let best { MetricHistorySyncService.shared.save(best, as: "sleep") }
+        #endif
     }
 
     func synchronize() async {
         guard !isSyncing else { return }
-        guard WatchBleGate.acquire(.sleepSync) else {
-            finish(status: .refused, detail: "busy", error: "watch_busy", startedAt: Date(), segments: 0)
-            return
-        }
         isSyncing = true
         status = .syncing
         statusDetail = ""
@@ -169,6 +172,10 @@ final class BetaSleepSyncService: ObservableObject {
             TFEndControlledAccurateSleepParse()
             WatchBleGate.release(.sleepSync, cooldown: status == .timeout ? 10 : 0)
             isSyncing = false
+        }
+        guard await WatchBleGate.acquire(.sleepSync, waitingUpTo: 45) else {
+            finish(status: .refused, detail: "busy", error: "watch_busy", startedAt: startedAt, segments: 0)
+            return
         }
 
         let runtime = SDKRuntimeDiagnostics.probe()

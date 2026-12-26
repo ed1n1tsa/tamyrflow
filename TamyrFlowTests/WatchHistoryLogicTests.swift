@@ -63,11 +63,58 @@ final class WatchHistoryLogicTests: XCTestCase {
         XCTAssertEqual(WatchHistoryLogic.heartReadings(heartValue: 72, ecgs: [], ppgs: [60]).map(\.bpm), [72])
     }
 
-    func testOutcomeIsCompleteOnlyWhenNothingIsMissing() {
-        XCTAssertEqual(WatchHistoryLogic.overall(commandErrors: [], metricsWithRecords: 4, metricCount: 4), .complete)
-        XCTAssertEqual(WatchHistoryLogic.overall(commandErrors: [], metricsWithRecords: 3, metricCount: 4), .partial)
-        XCTAssertEqual(WatchHistoryLogic.overall(commandErrors: ["spo2_timeout"], metricsWithRecords: 4, metricCount: 4), .partial)
-        XCTAssertEqual(WatchHistoryLogic.overall(commandErrors: ["spo2_timeout"], metricsWithRecords: 0, metricCount: 4), .timeout)
-        XCTAssertEqual(WatchHistoryLogic.overall(commandErrors: ["spo2_failed"], metricsWithRecords: 0, metricCount: 4), .failed)
+    func testOutcomeNeedsCompleteAllDataAndEveryMetric() {
+        XCTAssertEqual(WatchHistoryLogic.overall(allData: .complete, metricsWithRecords: 4, metricCount: 4), .complete)
+        XCTAssertEqual(WatchHistoryLogic.overall(allData: .complete, metricsWithRecords: 3, metricCount: 4), .partial)
+        XCTAssertEqual(WatchHistoryLogic.overall(allData: .timeout, metricsWithRecords: 4, metricCount: 4), .partial)
+        XCTAssertEqual(WatchHistoryLogic.overall(allData: nil, metricsWithRecords: 4, metricCount: 4), .partial)
+        XCTAssertEqual(WatchHistoryLogic.overall(allData: .timeout, metricsWithRecords: 0, metricCount: 4), .timeout)
+        XCTAssertEqual(WatchHistoryLogic.overall(allData: .failed, metricsWithRecords: 0, metricCount: 4), .failed)
+    }
+
+    func testRepeatedUploadFindsNothingMissing() {
+        let base = Date(timeIntervalSince1970: 1_000_000)
+        let readings = [0, 600, 1_200].map { base.addingTimeInterval($0) }
+        XCTAssertEqual(WatchHistoryLogic.missing(readings, stored: []), readings)
+        XCTAssertEqual(WatchHistoryLogic.missing(readings, stored: readings), [])
+        XCTAssertEqual(WatchHistoryLogic.missing(readings + readings, stored: [readings[1]]), [readings[0], readings[2]])
+        let shifted = readings.map { $0.addingTimeInterval(20) }
+        XCTAssertEqual(WatchHistoryLogic.missing(shifted, stored: readings), [])
+    }
+
+    private func starts(_ trigger: WatchSyncTrigger, start: TimeInterval?, finish: TimeInterval?, failures: Int = 0) -> Bool {
+        let now = Date()
+        return WatchSyncPolicy.shouldStart(
+            trigger,
+            now: now,
+            lastStart: start.map { now.addingTimeInterval(-$0) },
+            lastFinish: finish.map { now.addingTimeInterval(-$0) },
+            failures: failures
+        )
+    }
+
+    func testFirstSyncStartsOnEveryTrigger() {
+        for trigger in WatchSyncTrigger.allCases { XCTAssertTrue(starts(trigger, start: nil, finish: nil)) }
+    }
+
+    func testFreshDataIsNotReadAgain() {
+        XCTAssertFalse(starts(.foreground, start: 60, finish: 55))
+        XCTAssertTrue(starts(.foreground, start: 125, finish: 121))
+        XCTAssertFalse(starts(.periodic, start: 500, finish: 495))
+        XCTAssertTrue(starts(.periodic, start: 605, finish: 601))
+        XCTAssertFalse(starts(.pull, start: 5, finish: 2))
+        XCTAssertTrue(starts(.pull, start: 16, finish: 12))
+        XCTAssertTrue(starts(.manualCheck, start: 1, finish: 1))
+    }
+
+    func testFailuresSlowDownAutomaticRetriesButNotThePull() {
+        XCTAssertFalse(starts(.periodic, start: 30, finish: 9_000, failures: 1))
+        XCTAssertTrue(starts(.periodic, start: 61, finish: nil, failures: 1))
+        XCTAssertFalse(starts(.connected, start: 1_700, finish: nil, failures: 5))
+        XCTAssertTrue(starts(.pull, start: 20, finish: nil, failures: 5))
+    }
+
+    func testClockMovedBackDoesNotBlockSync() {
+        XCTAssertTrue(starts(.periodic, start: nil, finish: -7_200))
     }
 }

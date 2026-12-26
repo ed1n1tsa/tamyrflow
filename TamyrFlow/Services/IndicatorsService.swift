@@ -18,7 +18,32 @@ final class IndicatorsService: ObservableObject {
     init(auth: AuthService) {
         self.auth = auth
         cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
+        #if TAMYRFLOW_BETA
+        restoreCards()
+        #endif
     }
+
+    #if TAMYRFLOW_BETA
+    /// The default week is kept on the phone, so a start without internet is not empty.
+    private struct SavedCards: Codable {
+        var userID: UUID
+        var cards: [IndicatorCardModel]
+    }
+
+    private static let cardsKey = "tamyrflow.indicators.week"
+
+    private func saveCards(userID: UUID) {
+        guard period == .days7, Calendar.current.isDateInToday(rangeEnd) else { return }
+        UserDefaults.standard.set(try? JSONEncoder().encode(SavedCards(userID: userID, cards: cards)), forKey: Self.cardsKey)
+    }
+
+    private func restoreCards() {
+        guard let uid = auth.session?.user.id,
+              let data = UserDefaults.standard.data(forKey: Self.cardsKey),
+              let saved = try? JSONDecoder().decode(SavedCards.self, from: data), saved.userID == uid else { return }
+        cards = saved.cards
+    }
+    #endif
 
     var rangeStart: Date {
         let cal = Calendar.current
@@ -76,24 +101,34 @@ final class IndicatorsService: ObservableObject {
             let recorded_at: String
         }
 
-        // The server caps the number of rows. Newest first keeps the cap from cutting off fresh records.
-        #if TAMYRFLOW_BETA
-        let oldestFirst = false
-        #else
-        let oldestFirst = true
-        #endif
-
         do {
+            #if TAMYRFLOW_BETA
+            let newestFirst: [Row] = try await PagedQuery.rows { first, last in
+                let response: PostgrestResponse<[Row]> = try await auth.client
+                    .from("measurements")
+                    .select("metric,value,value_secondary,recorded_at")
+                    .eq("user_id", value: uid.uuidString)
+                    .gte("recorded_at", value: iso.string(from: start))
+                    .lt("recorded_at", value: iso.string(from: endExclusive))
+                    .order("recorded_at", ascending: false)
+                    .order("id", ascending: false)
+                    .range(from: first, to: last)
+                    .execute()
+                return response.value
+            }
+            let rows = Array(newestFirst.reversed())
+            #else
             let response: PostgrestResponse<[Row]> = try await auth.client
                 .from("measurements")
                 .select("metric,value,value_secondary,recorded_at")
                 .eq("user_id", value: uid.uuidString)
                 .gte("recorded_at", value: iso.string(from: start))
                 .lt("recorded_at", value: iso.string(from: endExclusive))
-                .order("recorded_at", ascending: oldestFirst)
+                .order("recorded_at", ascending: true)
                 .execute()
+            let rows = response.value
+            #endif
 
-            let rows = oldestFirst ? response.value : response.value.reversed()
             let parsed: [(metric: String, value: Double, value_secondary: Double?, recorded_at: Date)] = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 return (row.metric, row.value, row.value_secondary, date)
@@ -105,6 +140,9 @@ final class IndicatorsService: ObservableObject {
                 built.append(buildCard(kind: kind, rows: rows, start: start, end: rangeEnd))
             }
             cards = built
+            #if TAMYRFLOW_BETA
+            saveCards(userID: uid)
+            #endif
         } catch {
             #if TAMYRFLOW_BETA
             if RequestCancellation.isCancellation(error) {

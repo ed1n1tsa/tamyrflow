@@ -330,6 +330,23 @@ final class VitalMetricService: ObservableObject {
         }
 
         do {
+            #if TAMYRFLOW_BETA
+            let newestFirst: [Row] = try await PagedQuery.rows { first, last in
+                let response: PostgrestResponse<[Row]> = try await auth.client
+                    .from("measurements")
+                    .select("id,value,value_secondary,recorded_at,source")
+                    .eq("user_id", value: uid.uuidString)
+                    .eq("metric", value: kind.metricKey)
+                    .gte("recorded_at", value: iso.string(from: fetchStart))
+                    .lt("recorded_at", value: iso.string(from: endExclusive))
+                    .order("recorded_at", ascending: false)
+                    .order("id", ascending: false)
+                    .range(from: first, to: last)
+                    .execute()
+                return response.value
+            }
+            let rows = Array(newestFirst.reversed())
+            #else
             let response: PostgrestResponse<[Row]> = try await auth.client
                 .from("measurements")
                 .select("id,value,value_secondary,recorded_at,source")
@@ -339,8 +356,10 @@ final class VitalMetricService: ObservableObject {
                 .lt("recorded_at", value: iso.string(from: endExclusive))
                 .order("recorded_at", ascending: true)
                 .execute()
+            let rows = response.value
+            #endif
 
-            measurements = response.value.compactMap { row in
+            measurements = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 let source = PulseSource(rawValue: row.source) ?? .manual
                 return VitalMeasurement(
@@ -353,6 +372,10 @@ final class VitalMetricService: ObservableObject {
                 )
             }
         } catch {
+            #if TAMYRFLOW_BETA
+            // Keep what is already shown when the network is lost.
+            if RequestCancellation.isCancellation(error) || !measurements.isEmpty { return }
+            #endif
             lastError = error.localizedDescription
             measurements = []
         }
@@ -482,6 +505,13 @@ final class VitalMetricService: ObservableObject {
         deviceLabel: String
     ) async -> Int {
         guard let uid = auth.session?.user.id else { return 0 }
+        #if TAMYRFLOW_BETA
+        if kind == .steps {
+            // Steps have one row per day. A sample per refresh would add a row each time.
+            await WatchMetricsBridge.persistBandDayTotals(auth: auth, steps: Int(value), caloriesKcal: nil, sleepMinutes: nil)
+            return 1
+        }
+        #endif
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 

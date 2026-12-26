@@ -27,6 +27,9 @@ enum L10n {
         static var sleep: String { tr("home_sleep") }
         static var sleepToday: String { tr("home_sleep_today") }
         static var sleepDurationFormat: String { tr("home_sleep_duration_format") }
+        static var syncRunning: String { tr("home_sync_running") }
+        static var syncPartialFormat: String { tr("home_sync_partial_format") }
+        static var syncFailedFormat: String { tr("home_sync_failed_format") }
         static var sleepSyncWatch: String { tr("home_sleep_sync_watch") }
         static var activity: String { tr("home_activity") }
         static var periodDay: String { tr("home_period_day") }
@@ -433,6 +436,12 @@ enum L10n {
         static var fullSyncPartial: String { tr("beta_full_sync_partial") }
         static var fullSyncTimeout: String { tr("beta_full_sync_timeout") }
         static var fullSyncFailed: String { tr("beta_full_sync_failed") }
+        static var autoSync: String { tr("beta_auto_sync") }
+        static var autoSyncSub: String { tr("beta_auto_sync_sub") }
+        static var autoSyncPaused: String { tr("beta_auto_sync_paused") }
+        static var manualStore: String { tr("beta_manual_store") }
+        static var manualStoreSub: String { tr("beta_manual_store_sub") }
+        static var manualStoreFoundFormat: String { tr("beta_manual_store_found_format") }
     }
     #endif
 

@@ -42,7 +42,7 @@ struct NotificationsPage: View {
             store.refreshContextual(
                 watchConnected: connected,
                 deviceName: (name == "-" || name.isEmpty) ? nil : name,
-                lastSyncAt: vm.healthService.lastDailySyncAt
+                lastSyncAt: vm.lastWatchSyncAt
             )
         }
     }

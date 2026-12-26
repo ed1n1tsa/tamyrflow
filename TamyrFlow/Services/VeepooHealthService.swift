@@ -190,6 +190,10 @@ final class VeepooHealthService: ObservableObject {
         if exclusiveMeasureDepth == 1 {
             isExclusiveMeasuring = true
             print("[Measure] exclusive BEGIN — AutoHR off, wait for idle")
+            #if TAMYRFLOW_BETA
+            // An automatic sync usually ends within seconds. New ones do not start while measuring.
+            await WatchBleGate.waitUntilFree(limit: 8)
+            #endif
             setAutoHR(false)
             forceIdleForPulseIfNeeded()
             await waitUntilOperationIdle(timeoutSeconds: 4)
@@ -420,15 +424,6 @@ final class VeepooHealthService: ObservableObject {
     /// Pull 5‑min basic HR from the band via `veepooSDK_readBasicDataWithDayNumber` (no AllData / no HRV).
     /// Works when the Manage stack forwards AddManage-style reads; otherwise returns empty.
     func pullBasicHeartFromBand(dayCount: Int) async -> (samples: [(date: Date, bpm: Double)], debug: String) {
-        #if TAMYRFLOW_BETA
-        // On VPPeripheralManage this SDK method is an empty stub: nothing is sent and each day waits 6 s.
-        return ([], "basic: skipped(stub)")
-        #else
-        return await pullBasicHeartPackets(dayCount: dayCount)
-        #endif
-    }
-
-    private func pullBasicHeartPackets(dayCount: Int) async -> (samples: [(date: Date, bpm: Double)], debug: String) {
         await waitUntilOperationIdle(timeoutSeconds: 2)
         forceIdleForPulseIfNeeded()
         guard canStart(.readingDailyData) else {
@@ -1487,7 +1482,7 @@ final class VeepooHealthService: ObservableObject {
             return false
         }
         #if TAMYRFLOW_BETA
-        if WatchBleGate.isAllDataRunning {
+        if WatchBleGate.isBusy {
             lastError = L10n.Err.dailyBusy
             return false
         }

@@ -14,7 +14,7 @@ struct AppSettingsView: View {
     #if TAMYRFLOW_BETA
     @ObservedObject private var betaSync = BetaSleepSyncService.shared
     @ObservedObject private var fullSync = WatchFullSyncService.shared
-    @ObservedObject private var metricSync = MetricHistorySyncService.shared
+    @ObservedObject private var manualStore = ManualStoreCheckService.shared
     #endif
 
     var body: some View {
@@ -49,7 +49,9 @@ struct AppSettingsView: View {
                         sectionTitle(L10n.BetaTest.section)
                         betaTestingCard
                         betaBluetoothCard
+                        betaAutoSyncCard
                         betaFullSyncCard
+                        betaManualStoreCard
                         #endif
                     }
                     .padding(.horizontal, ProfileTheme.contentInset)
@@ -139,9 +141,60 @@ struct AppSettingsView: View {
         .buttonStyle(.plain)
     }
 
+    private var betaAutoSyncCard: some View {
+        Toggle(isOn: Binding(get: { fullSync.autoSyncEnabled }, set: { fullSync.setAutoSyncEnabled($0) })) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L10n.BetaTest.autoSync)
+                    .font(AppFont.interBold(15))
+                    .foregroundStyle(.white)
+                Text(fullSync.isPausedForSafety ? L10n.BetaTest.autoSyncPaused : L10n.BetaTest.autoSyncSub)
+                    .font(AppFont.interBold(12))
+                    .foregroundStyle(ProfileTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(ProfileTheme.accent)
+        .padding(14)
+        .profileCard()
+    }
+
+    private var betaManualStoreCard: some View {
+        Button {
+            Task { await manualStore.run() }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "tray.and.arrow.down")
+                    .foregroundStyle(ProfileTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(ProfileTheme.accent.opacity(0.16)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.BetaTest.manualStore)
+                        .font(AppFont.interBold(15))
+                        .foregroundStyle(.white)
+                    Text(manualStoreDetail)
+                        .font(AppFont.interBold(12))
+                        .foregroundStyle(ProfileTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if manualStore.isRunning { ProgressView().tint(.white) }
+            }
+            .padding(14)
+            .profileCard()
+        }
+        .buttonStyle(.plain)
+        .disabled(manualStore.isRunning)
+    }
+
+    private var manualStoreDetail: String {
+        guard manualStore.finishedAt != nil, !manualStore.isRunning else { return L10n.BetaTest.manualStoreSub }
+        if manualStore.refusal != nil { return L10n.BetaTest.fullSyncFailed }
+        return String(format: L10n.BetaTest.manualStoreFoundFormat, manualStore.foundRecords)
+    }
+
     private var betaFullSyncCard: some View {
         Button {
-            Task { await fullSync.run() }
+            Task { await fullSync.sync(.manualCheck) }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.triangle.2.circlepath")

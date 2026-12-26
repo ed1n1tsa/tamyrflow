@@ -172,15 +172,73 @@ enum WatchHistoryLogic {
         case failed = "Failed"
     }
 
-    /// A run is complete only when every command finished and every metric has a valid record.
-    static func overall(commandErrors: [String], metricsWithRecords: Int, metricCount: Int) -> Outcome {
-        if commandErrors.isEmpty, metricsWithRecords == metricCount { return .complete }
-        if metricsWithRecords > 0 { return .partial }
-        if commandErrors.isEmpty { return .partial }
-        return commandErrors.allSatisfy { $0.contains("timeout") } ? .timeout : .failed
+    /// Joins the AllData result with what is stored after it. Cloud upload and the manual-store
+    /// experiment are reported separately and do not change this status.
+    static func overall(allData: Outcome?, metricsWithRecords: Int, metricCount: Int) -> Outcome {
+        if allData == .complete, metricsWithRecords == metricCount { return .complete }
+        if allData == .complete || metricsWithRecords > 0 { return .partial }
+        return allData ?? .failed
+    }
+
+    /// Records that have no stored counterpart. Two records of one metric closer than `tolerance` are the same reading.
+    static func missing(_ dates: [Date], stored: [Date], tolerance: TimeInterval = 30) -> [Date] {
+        var taken = stored
+        return dates.sorted().filter { date in
+            if taken.contains(where: { abs($0.timeIntervalSince(date)) <= tolerance }) { return false }
+            taken.append(date)
+            return true
+        }
     }
 
     static func summary(_ counts: [String: Int]) -> String {
         counts.isEmpty ? "none" : counts.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
+    }
+}
+
+enum WatchSyncTrigger: String, CaseIterable {
+    case connected
+    case launch
+    case foreground
+    case pull
+    case periodic
+    case manualCheck
+}
+
+/// Decides when AllData may start. Joining a running sync is handled by the service.
+enum WatchSyncPolicy {
+    /// AllData once crashed inside the SDK. After this many unfinished runs in a row the automatic sync turns itself off.
+    static let interruptionLimit = 2
+
+    static func minimumInterval(for trigger: WatchSyncTrigger) -> TimeInterval {
+        switch trigger {
+        case .manualCheck: return 0
+        case .pull: return 15
+        case .connected, .launch, .foreground: return 2 * 60
+        case .periodic: return 10 * 60
+        }
+    }
+
+    static func retryDelay(failures: Int) -> TimeInterval {
+        switch failures {
+        case ...0: return 0
+        case 1: return 60
+        case 2: return 5 * 60
+        default: return 30 * 60
+        }
+    }
+
+    static func shouldStart(_ trigger: WatchSyncTrigger, now: Date, lastStart: Date?, lastFinish: Date?, failures: Int) -> Bool {
+        let sinceStart = lastStart.map { now.timeIntervalSince($0) } ?? .infinity
+        switch trigger {
+        case .manualCheck:
+            return true
+        case .pull:
+            return sinceStart >= minimumInterval(for: trigger)
+        case .connected, .launch, .foreground, .periodic:
+            if failures > 0 { return sinceStart >= retryDelay(failures: failures) }
+            let sinceFinish = lastFinish.map { now.timeIntervalSince($0) } ?? .infinity
+            // A clock moved back must not block the sync forever.
+            return sinceFinish < 0 || sinceFinish >= minimumInterval(for: trigger)
+        }
     }
 }

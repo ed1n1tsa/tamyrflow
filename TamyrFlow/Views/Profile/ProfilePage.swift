@@ -498,7 +498,7 @@ struct ProfilePage: View {
     // MARK: - Labels
 
     private var watchLastSyncLabel: String {
-        guard let at = vm.healthService.lastDailySyncAt else {
+        guard let at = vm.lastWatchSyncAt else {
             return L10n.Profile.lastSyncNever
         }
         let formatter = DateFormatter()

@@ -14,6 +14,7 @@ struct IndicatorsPageView: View {
     #if TAMYRFLOW_BETA
     @State private var showSleep = false
     @ObservedObject private var sleepSync = BetaSleepSyncService.shared
+    @ObservedObject private var watchSync = WatchFullSyncService.shared
     #endif
     @State private var errorAlert: String?
     @State private var showNotifications = false
@@ -76,13 +77,16 @@ struct IndicatorsPageView: View {
         }
         .id(language.code)
         .task {
-            await service.refresh()
             #if TAMYRFLOW_BETA
             sleepSync.loadSelectedDateFromDatabase()
-            await MetricHistorySyncService.shared.sync(reason: "indicators_task", force: false)
-            await service.refresh()
             #endif
+            await service.refresh()
         }
+        #if TAMYRFLOW_BETA
+        .onChange(of: watchSync.finishedAt) { _, _ in
+            Task { await service.refresh() }
+        }
+        #endif
         .onChange(of: isActive) { _, active in
             guard active else { return }
             Task { await service.refresh() }
@@ -94,14 +98,11 @@ struct IndicatorsPageView: View {
             }
         }
         .refreshable {
-            await service.refresh()
             #if TAMYRFLOW_BETA
             // The watch answers slowly, so it does not hold the pull indicator.
-            Task {
-                await MetricHistorySyncService.shared.sync(reason: "indicators_pull", force: true)
-                await service.refresh()
-            }
+            Task { await watchSync.sync(.pull) }
             #endif
+            await service.refresh()
         }
         .sheet(isPresented: $showCalendar) {
             NavigationStack {

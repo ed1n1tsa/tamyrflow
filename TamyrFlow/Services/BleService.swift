@@ -712,8 +712,9 @@ extension BleService {
         lines.append("lastDisconnect=\(lastDisconnectReason.isEmpty ? "none" : lastDisconnectReason)")
         lines.append("events:")
         lines.append(contentsOf: linkEvents)
-        lines.append(contentsOf: MetricHistorySyncService.shared.reportLines())
         lines.append(contentsOf: WatchFullSyncService.shared.reportLines())
+        lines.append(contentsOf: MetricHistorySyncService.shared.reportLines())
+        lines.append(contentsOf: ManualStoreCheckService.shared.reportLines())
         return lines.joined(separator: "\n")
     }
 

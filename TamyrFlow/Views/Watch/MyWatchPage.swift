@@ -254,9 +254,13 @@ struct MyWatchPage: View {
                     .font(AppFont.interBold(14))
                     .foregroundStyle(.white)
                 Spacer()
+                #if TAMYRFLOW_BETA
+                WatchSyncStatusView(showsPrefix: false, font: AppFont.interBold(12), color: ProfileTheme.muted)
+                #else
                 Text(lastSyncText.isEmpty ? "—" : lastSyncText)
                     .font(AppFont.interBold(12))
                     .foregroundStyle(ProfileTheme.muted)
+                #endif
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .foregroundStyle(ProfileTheme.muted)
             }
