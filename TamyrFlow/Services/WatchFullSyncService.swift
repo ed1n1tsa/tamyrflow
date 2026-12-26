@@ -110,6 +110,7 @@ final class WatchFullSyncService: ObservableObject {
         self.auth = auth
         MetricHistorySyncService.shared.attach(ble: ble, auth: auth)
         ManualStoreCheckService.shared.attach(ble: ble, health: health)
+        WatchMonitoringService.shared.attach(ble: ble, health: health)
         lastCompleteAt = MetricHistorySyncService.shared.load("lastCompleteAt")
         outcome = (MetricHistorySyncService.shared.load("lastOutcome") as String?).flatMap { WatchHistoryLogic.Outcome(rawValue: $0) }
         connectionObserver = ble.$connectionStatus
@@ -206,6 +207,7 @@ final class WatchFullSyncService: ObservableObject {
         let metrics = MetricHistorySyncService.shared
         let known = metrics.databaseKeys()
 
+        await WatchMonitoringService.shared.restorePulseHoldingGate()
         // The connect handler has just read the battery.
         if trigger != .connected { await timed("battery") { await ble.readBatteryAsync() } }
         run.parts.append(("battery", ble.batteryInfo == nil ? "missing" : "ok"))
@@ -244,6 +246,7 @@ final class WatchFullSyncService: ObservableObject {
         }
 
         await timed("database") { metrics.readDatabase(known: known) }
+        WatchMonitoringService.shared.refreshKnownState()
         let sleep = BetaSleepSyncService.shared
         sleep.loadLatestStoredSleepForHome()
         sleep.loadSelectedDateFromDatabase()

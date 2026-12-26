@@ -165,7 +165,10 @@ final class VeepooHealthService: ObservableObject {
     func ensureLiveMeasurementChannel() {
         guard isConnected else { return }
         guard !isExclusiveMeasuring else { return }
+        #if !TAMYRFLOW_BETA
+        // In Beta only the user turns automatic pulse on.
         setAutoHR(true)
+        #endif
     }
 
     /// Brief Auto-HR off→on to keep the health/SpO₂ pipe open on some bands. Restores `enabled` after ~200ms (matches Settings when passed from the view model).
@@ -192,9 +195,10 @@ final class VeepooHealthService: ObservableObject {
             print("[Measure] exclusive BEGIN — AutoHR off, wait for idle")
             #if TAMYRFLOW_BETA
             // An automatic sync usually ends within seconds. New ones do not start while measuring.
-            await WatchBleGate.waitUntilFree(limit: 8)
-            #endif
+            await WatchMonitoringService.shared.pausePulseForMeasurement()
+            #else
             setAutoHR(false)
+            #endif
             forceIdleForPulseIfNeeded()
             await waitUntilOperationIdle(timeoutSeconds: 4)
             // Let the band drop busy state after step-poll / AutoHR traffic.
@@ -209,6 +213,13 @@ final class VeepooHealthService: ObservableObject {
         if exclusiveMeasureDepth == 0 {
             isExclusiveMeasuring = false
             print("[Measure] exclusive END")
+            #if TAMYRFLOW_BETA
+            Task {
+                // The stop command of the test goes first.
+                await waitUntilOperationIdle(timeoutSeconds: 5)
+                await WatchMonitoringService.shared.restorePulseIfNeeded()
+            }
+            #endif
         }
     }
 

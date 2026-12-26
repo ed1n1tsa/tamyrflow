@@ -9,6 +9,7 @@ enum WatchBleGate {
         case fullSync = "full_sync"
         case sleepSync = "sleep_sync"
         case manualStoreCheck = "manual_store_check"
+        case monitoring
     }
 
     private(set) static var owner: Owner?
@@ -31,13 +32,6 @@ enum WatchBleGate {
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
         return true
-    }
-
-    static func waitUntilFree(limit: TimeInterval) async {
-        let deadline = Date().addingTimeInterval(limit)
-        while isBusy, Date() < deadline {
-            try? await Task.sleep(nanoseconds: 200_000_000)
-        }
     }
 
     /// After a timeout the watch may still be sending. `cooldown` keeps the next command away from those packets.

@@ -151,10 +151,16 @@ final class BluetoothViewModel: ObservableObject {
 
     /// Sends Settings toggles to the band (only after BLE SDK is configured and device connected).
     func applyDeviceTogglesToWatch() {
+        #if TAMYRFLOW_BETA
+        // The screen shows only units and time format. Sending `autoHR` and `autoTemperature` too turned
+        // automatic monitoring off, because both are false until someone sets them.
+        Task { await WatchMonitoringService.shared.applyUnits(metric: useMetric, time24h: use24h) }
+        #else
         healthService.setMetric(useMetric)
         healthService.setTimeFormat24h(use24h)
         healthService.setAutoHR(autoHR)
         healthService.setAutoTemperature(autoTemperature)
+        #endif
     }
 
     func attachAuth(_ auth: AuthService) {

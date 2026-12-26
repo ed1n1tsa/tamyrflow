@@ -42,6 +42,9 @@ final class MetricHistorySyncService: ObservableObject {
         var rejected: [String: Int] = [:]
         /// Valid records per day, today first.
         var perDay: [Int] = []
+        var blocksWithoutPulse: [Date] = []
+        /// Names of the fields present in the pulse blocks, without values.
+        var fields: Set<String> = []
     }
 
     private struct MetricReport {
@@ -50,6 +53,7 @@ final class MetricHistorySyncService: ObservableObject {
         var newRecords: Int
         var rejected: [String: Int]
         var recentTimes: String
+        var usualInterval: Int?
         var reason: String
     }
 
@@ -63,6 +67,7 @@ final class MetricHistorySyncService: ObservableObject {
     /// Rows inserted by the last upload, by metric.
     private(set) var uploaded: [String: Int] = [:]
     private var reports: [String: MetricReport] = [:]
+    private var pulseBlocks = "not_read"
     private var collected: [LatestSample] = []
     private var loadedCacheKey = ""
     private weak var ble: BleService?
@@ -125,9 +130,10 @@ final class MetricHistorySyncService: ObservableObject {
                 continue
             }
             lines.append(
-                "\(metric) source=daily_history rows=\(report.rows) validByDay=\(report.perDay.map(String.init).joined(separator: "/")) newRecords=\(report.newRecords) rejected=\(WatchHistoryLogic.summary(report.rejected)) recentTimes=\(report.recentTimes) shownFrom=\(latest[metric]?.source ?? "none") newestAgeMin=\(age) uploaded=\(uploaded[metric] ?? 0) reason=\(report.reason)"
+                "\(metric) source=daily_history rows=\(report.rows) validByDay=\(report.perDay.map(String.init).joined(separator: "/")) newRecords=\(report.newRecords) rejected=\(WatchHistoryLogic.summary(report.rejected)) recentTimes=\(report.recentTimes) usualIntervalMin=\(report.usualInterval.map(String.init) ?? "unknown") shownFrom=\(latest[metric]?.source ?? "none") newestAgeMin=\(age) uploaded=\(uploaded[metric] ?? 0) reason=\(report.reason)"
             )
         }
+        lines.append("pulseBlocks \(pulseBlocks)")
         lines.append("goalProgress=\(GoalProgressStore.lastStatus)")
         return lines
     }
@@ -141,8 +147,12 @@ final class MetricHistorySyncService: ObservableObject {
         collected = []
         metricsWithRecords = 0
         guard let tableID = deviceTableID() else { return }
+        var emptyBlocks: [Date] = []
+        var fields: Set<String> = []
         for metric in Self.metrics {
             let read = readDatabase(metric, tableID: tableID)
+            emptyBlocks += read.blocksWithoutPulse
+            fields.formUnion(read.fields)
             let new = read.samples.filter { !known.contains(Self.key($0)) }.count
             let newest = read.samples.sorted { $0.recordedAt > $1.recordedAt }
             collected += read.samples
@@ -153,12 +163,15 @@ final class MetricHistorySyncService: ObservableObject {
                 newRecords: new,
                 rejected: read.rejected,
                 recentTimes: newest.isEmpty ? "none" : newest.prefix(3).map { Self.clock($0.recordedAt) }.joined(separator: "/"),
+                usualInterval: WatchHistoryLogic.usualInterval(newest.map(\.recordedAt)),
                 reason: new > 0 ? "new_records" : (newest.isEmpty ? (read.rejected.isEmpty ? "no_saved_records" : "all_records_rejected") : "only_known_records")
             )
             if let sample = newest.first, sample.recordedAt > (latest[metric]?.recordedAt ?? .distantPast) {
                 latest[metric] = sample
             }
         }
+        let otherReadings = collected.filter { $0.metric == "spo2" || $0.metric == "blood_pressure" }.map(\.recordedAt)
+        pulseBlocks = "withoutPulse=\(emptyBlocks.count) ofThemWithOxygenOrPressure=\(WatchHistoryLogic.blocksWithOtherReadings(emptyBlocks, readings: otherReadings)) fields=\(fields.isEmpty ? "none" : fields.sorted().joined(separator: "/"))"
         saveCache()
     }
 
@@ -233,12 +246,15 @@ final class MetricHistorySyncService: ObservableObject {
             read.rejected["bad_row", default: 0] += 1
             return
         }
-        let readings = WatchHistoryLogic.heartReadings(
-            heartValue: Self.number(in: block, keys: ["heartValue"]),
-            ecgs: Self.numbers(block["ecgs"]),
-            ppgs: Self.numbers(block["ppgs"])
-        )
-        if readings.isEmpty { read.rejected["no_pulse_in_block", default: 0] += 1 }
+        let heartValue = Self.number(in: block, keys: ["heartValue"])
+        let ecgs = Self.numbers(block["ecgs"])
+        let ppgs = Self.numbers(block["ppgs"])
+        read.fields.formUnion(block.allKeys.map { String(describing: $0) })
+        let readings = WatchHistoryLogic.heartReadings(heartValue: heartValue, ecgs: ecgs, ppgs: ppgs)
+        if readings.isEmpty {
+            read.blocksWithoutPulse.append(start)
+            read.rejected[WatchHistoryLogic.pulseBlock(heartValue: heartValue, ecgs: ecgs, ppgs: ppgs).rawValue, default: 0] += 1
+        }
         for reading in readings {
             add(reading.bpm, secondary: nil, metric: "heart_rate", date: start.addingTimeInterval(Double(reading.minute) * 60), to: &read)
         }

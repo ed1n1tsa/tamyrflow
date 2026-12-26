@@ -40,6 +40,11 @@ struct AppSettingsView: View {
                         sectionTitle(L10n.Settings.timeCard)
                         timeCard
 
+                        #if TAMYRFLOW_BETA
+                        sectionTitle(L10n.Monitoring.section)
+                        WatchMonitoringCard()
+                        #endif
+
                         #if DEBUG
                         sectionTitle("Диагностика часов")
                         watchDiagnosticsCard

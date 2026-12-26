@@ -165,6 +165,37 @@ enum WatchHistoryLogic {
         }
     }
 
+    /// What the watch sent in the pulse fields of one five-minute block.
+    enum PulseBlock: String {
+        case hasPulse = "pulse"
+        /// The block has no pulse arrays at all.
+        case fieldMissing = "field_missing"
+        /// The arrays are there and hold only zeros: the watch did not measure in these minutes.
+        case allZero = "all_zero"
+        case outOfRange = "out_of_range"
+    }
+
+    static func pulseBlock(heartValue: Double?, ecgs: [Double], ppgs: [Double]) -> PulseBlock {
+        if !heartReadings(heartValue: heartValue, ecgs: ecgs, ppgs: ppgs).isEmpty { return .hasPulse }
+        let values = [heartValue].compactMap { $0 } + ecgs + ppgs
+        if values.isEmpty { return .fieldMissing }
+        return values.allSatisfy { $0 == 0 } ? .allZero : .outOfRange
+    }
+
+    /// Blocks without pulse in which the watch did save another reading. It was on the wrist then,
+    /// so the missing pulse is not explained by the watch being taken off.
+    static func blocksWithOtherReadings(_ blockStarts: [Date], readings: [Date], length: TimeInterval = 300) -> Int {
+        let slots = Set(readings.map { Int(($0.timeIntervalSince1970 / length).rounded(.down)) })
+        return blockStarts.filter { slots.contains(Int(($0.timeIntervalSince1970 / length).rounded(.down))) }.count
+    }
+
+    /// Usual distance between neighbouring records in minutes. Nil when there are too few to tell.
+    static func usualInterval(_ dates: [Date]) -> Int? {
+        let sorted = dates.sorted()
+        let gaps = zip(sorted.dropFirst(), sorted).map { Int(($0.timeIntervalSince($1) / 60).rounded()) }.filter { $0 > 0 }.sorted()
+        return gaps.count >= 5 ? gaps[gaps.count / 2] : nil
+    }
+
     enum Outcome: String {
         case complete = "Complete"
         case partial = "Partial"
@@ -240,5 +271,41 @@ enum WatchSyncPolicy {
             // A clock moved back must not block the sync forever.
             return sinceFinish < 0 || sinceFinish >= minimumInterval(for: trigger)
         }
+    }
+}
+
+/// Automatic monitoring settings as the watch reports them.
+enum WatchMonitoringLogic {
+    enum SwitchState: String {
+        case unsupported
+        case enabled
+        case disabled
+        /// The watch has not sent this setting, or sent a value the SDK does not describe.
+        case unknown
+        /// The watch did not answer the request.
+        case timeout
+    }
+
+    /// Bytes of the switch packets: 0 means no such function, 1 on, 2 off.
+    static func state(packet: Data?, index: Int) -> SwitchState {
+        guard let packet, index >= 0, index < packet.count else { return .unknown }
+        switch packet[packet.startIndex + index] {
+        case 0: return .unsupported
+        case 1: return .enabled
+        case 2: return .disabled
+        default: return .unknown
+        }
+    }
+
+    /// Position of a `VPSettingBaseFunctionSwitchType` value in its packet, as the SDK computes it.
+    static func position(ofSwitch type: Int) -> (secondPacket: Bool, index: Int) {
+        type > 20 ? (true, type - 20) : (false, type - 1)
+    }
+
+    /// The SDK gives only the smallest step. Offers its multiples up to two hours and the current value.
+    static func intervals(step: Int, current: Int) -> [Int] {
+        guard step > 0 else { return [] }
+        let offered = [1, 2, 3, 4, 6, 12].map { $0 * step }.filter { $0 <= 120 }
+        return Array(Set(offered + (current > 0 ? [current] : []))).sorted()
     }
 }

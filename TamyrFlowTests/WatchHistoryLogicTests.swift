@@ -117,4 +117,50 @@ final class WatchHistoryLogicTests: XCTestCase {
     func testClockMovedBackDoesNotBlockSync() {
         XCTAssertTrue(starts(.periodic, start: nil, finish: -7_200))
     }
+
+    func testPulseBlockSeparatesMissingFieldsFromZeros() {
+        XCTAssertEqual(WatchHistoryLogic.pulseBlock(heartValue: nil, ecgs: [], ppgs: []), .fieldMissing)
+        XCTAssertEqual(WatchHistoryLogic.pulseBlock(heartValue: nil, ecgs: [0, 0], ppgs: [0, 0, 0]), .allZero)
+        XCTAssertEqual(WatchHistoryLogic.pulseBlock(heartValue: 0, ecgs: [], ppgs: [255]), .outOfRange)
+        XCTAssertEqual(WatchHistoryLogic.pulseBlock(heartValue: nil, ecgs: [], ppgs: [0, 70]), .hasPulse)
+    }
+
+    func testFindsBlocksWornWithoutPulse() {
+        let base = Date(timeIntervalSince1970: 1_200_000)
+        let blocks = (0..<6).map { base.addingTimeInterval(Double($0) * 300) }
+        let oxygen = [base.addingTimeInterval(60), base.addingTimeInterval(600), base.addingTimeInterval(899)]
+        XCTAssertEqual(WatchHistoryLogic.blocksWithOtherReadings(blocks, readings: oxygen), 2)
+        XCTAssertEqual(WatchHistoryLogic.blocksWithOtherReadings(blocks, readings: []), 0)
+    }
+
+    func testUsualIntervalIgnoresGapsAndNeedsEnoughRecords() {
+        let base = Date(timeIntervalSince1970: 1_200_000)
+        let minutes: [Double] = [0, 10, 20, 30, 200, 210, 220]
+        XCTAssertEqual(WatchHistoryLogic.usualInterval(minutes.map { base.addingTimeInterval($0 * 60) }), 10)
+        XCTAssertNil(WatchHistoryLogic.usualInterval([base, base.addingTimeInterval(600)]))
+    }
+
+    func testSwitchPacketPositionsMatchTheHeader() {
+        // B8 header, read mark, metric, 24 h, pulse, blood pressure ...
+        let first = Data([0xB8, 2, 1, 1, 2, 1] + [UInt8](repeating: 0, count: 14))
+        // B8 header, read mark, unlock, message light, temperature ... packet number 1
+        let second = Data([0xB8, 2, 0, 1, 2] + [UInt8](repeating: 0, count: 14) + [1])
+        func state(_ type: Int) -> WatchMonitoringLogic.SwitchState {
+            let place = WatchMonitoringLogic.position(ofSwitch: type)
+            return WatchMonitoringLogic.state(packet: place.secondPacket ? second : first, index: place.index)
+        }
+        XCTAssertEqual(state(5), .disabled)
+        XCTAssertEqual(state(6), .enabled)
+        XCTAssertEqual(state(24), .disabled)
+        XCTAssertEqual(state(17), .unsupported)
+        XCTAssertEqual(WatchMonitoringLogic.state(packet: nil, index: 4), .unknown)
+        XCTAssertEqual(WatchMonitoringLogic.state(packet: Data([0xB8]), index: 4), .unknown)
+        XCTAssertEqual(WatchMonitoringLogic.state(packet: first.dropFirst(2), index: 0), .enabled)
+    }
+
+    func testIntervalsAreMultiplesOfTheWatchStep() {
+        XCTAssertEqual(WatchMonitoringLogic.intervals(step: 5, current: 10), [5, 10, 15, 20, 30, 60])
+        XCTAssertEqual(WatchMonitoringLogic.intervals(step: 30, current: 45), [30, 45, 60, 90, 120])
+        XCTAssertEqual(WatchMonitoringLogic.intervals(step: 0, current: 10), [])
+    }
 }

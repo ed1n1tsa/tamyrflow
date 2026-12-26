@@ -423,6 +423,37 @@ enum L10n {
         }
     }
 
+    #if TAMYRFLOW_BETA
+    enum Monitoring {
+        static var section: String { tr("monitoring_section") }
+        static var intro: String { tr("monitoring_intro") }
+        static var notConnected: String { tr("monitoring_not_connected") }
+        static var notRead: String { tr("monitoring_not_read") }
+        static var notConfirmed: String { tr("monitoring_not_confirmed") }
+        static var interval: String { tr("monitoring_interval") }
+        static var minutesFormat: String { tr("monitoring_minutes_format") }
+        static var wear: String { tr("monitoring_wear") }
+
+        static func title(_ metric: WatchMonitoringService.Metric) -> String {
+            switch metric {
+            case .heartRate: return tr("monitoring_heart_rate")
+            case .temperature: return tr("monitoring_temperature")
+            case .bloodOxygen: return tr("monitoring_oxygen")
+            case .bloodPressure: return tr("monitoring_pressure")
+            }
+        }
+
+        static func state(_ state: WatchMonitoringLogic.SwitchState) -> String {
+            switch state {
+            case .enabled: return tr("monitoring_state_on")
+            case .disabled: return tr("monitoring_state_off")
+            case .unsupported: return tr("monitoring_state_unsupported")
+            case .unknown, .timeout: return tr("monitoring_state_unknown")
+            }
+        }
+    }
+    #endif
+
     enum BetaTest {
         static var section: String { tr("beta_test_section") }
         static var share: String { tr("beta_test_share") }
