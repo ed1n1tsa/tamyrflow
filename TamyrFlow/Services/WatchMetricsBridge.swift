@@ -201,49 +201,17 @@ enum WatchMetricsBridge {
         let periodStart = GoalPeriodMath.periodStart(for: goal.period, now: day)
         let startStr = GoalPeriodMath.dateOnlyString(periodStart)
 
-        struct ProgressRow: Decodable {
-            let id: UUID
-            let current_value: Double
-        }
-
-        if let response: PostgrestResponse<[ProgressRow]> = try? await auth.client
-            .from("goal_progress")
-            .select("id,current_value")
-            .eq("goal_id", value: goal.id.uuidString)
-            .eq("period_start", value: startStr)
-            .limit(1)
-            .execute(),
-           let existing = response.value.first {
-            let next = max(existing.current_value, value)
-            struct Patch: Encodable {
-                let current_value: Double
-                let source: String
-            }
-            try? await auth.client
-                .from("goal_progress")
-                .update(Patch(current_value: next, source: "device"))
-                .eq("id", value: existing.id.uuidString)
-                .execute()
-        } else {
-            struct Insert: Encodable {
-                let goal_id: String
-                let user_id: String
-                let period_start: String
-                let current_value: Double
-                let source: String
-            }
-            try? await auth.client
-                .from("goal_progress")
-                .insert(
-                    Insert(
-                        goal_id: goal.id.uuidString,
-                        user_id: userId.uuidString,
-                        period_start: startStr,
-                        current_value: value,
-                        source: "device"
-                    )
-                )
-                .execute()
+        do {
+            try await GoalProgressStore.raise(
+                client: auth.client,
+                goalId: goal.id,
+                userId: userId,
+                periodStart: startStr,
+                to: value
+            )
+        } catch {
+            // Goal progress must not stop steps and calories. The status is kept for the Beta report.
+            print("[Goals] device progress not saved: \(GoalProgressStore.lastStatus)")
         }
     }
 }

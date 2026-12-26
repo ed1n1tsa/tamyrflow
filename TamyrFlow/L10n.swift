@@ -426,8 +426,13 @@ enum L10n {
         static var shareSub: String { tr("beta_test_share_sub") }
         static var bleReport: String { tr("beta_test_ble_report") }
         static var bleReportSub: String { tr("beta_test_ble_report_sub") }
-        static var historyCheck: String { tr("beta_test_history_check") }
-        static var historyCheckSub: String { tr("beta_test_history_check_sub") }
+        static var fullSync: String { tr("beta_full_sync") }
+        static var fullSyncSub: String { tr("beta_full_sync_sub") }
+        static var fullSyncRunning: String { tr("beta_full_sync_running") }
+        static var fullSyncComplete: String { tr("beta_full_sync_complete") }
+        static var fullSyncPartial: String { tr("beta_full_sync_partial") }
+        static var fullSyncTimeout: String { tr("beta_full_sync_timeout") }
+        static var fullSyncFailed: String { tr("beta_full_sync_failed") }
     }
     #endif
 

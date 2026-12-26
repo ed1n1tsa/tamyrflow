@@ -5,10 +5,11 @@ import Foundation
 import Supabase
 import VeepooBleSDK
 
-/// Beta history sync. Does not start a sensor measurement and does not call AllData.
-/// Manual heart rate and blood pressure are requested with `readManualTestData`.
-/// Oxygen and temperature history use the dedicated Manage commands, and only
-/// while the crash-guard metric gate is open after a controlled Beta check.
+/// Reads saved watch measurements. Does not start a sensor measurement and does not call AllData.
+///
+/// Two sources:
+/// - the manual store on the watch, up to 10 records per type, requested over BLE on every sync;
+/// - the SDK database, filled only by AllData (sleep sync or the full check in Settings).
 @MainActor
 final class MetricHistorySyncService: ObservableObject {
     static let shared = MetricHistorySyncService()
@@ -21,65 +22,94 @@ final class MetricHistorySyncService: ObservableObject {
         var source: String
     }
 
-    struct MetricStatus: Equatable {
-        var supported: String
-        var historyReadSupported: String
-        var bandCommandExecuted: String
-        var callbackReceived: String
-        var callbackBlockedByGuard: String
-        var recordsBefore: Int
-        var recordsAfter: Int
-        var source: String
-        var reason: String
-        var lastError: String
+    private enum CommandResult: String {
+        case data = "Complete"
+        case empty = "Empty"
+        case timeout = "Timeout"
+        case failed = "Failed"
+        case skipped = "Skipped"
     }
 
+    private struct ManualRead {
+        var result: CommandResult
+        var reply = ManualStoreParser.Reply()
+        var byteCount = 0
+        var durationMs = 0
+    }
+
+    private struct DatabaseRead {
+        var samples: [LatestSample] = []
+        var rows = 0
+        var rejected: [String: Int] = [:]
+        /// Valid records per day, today first.
+        var perDay: [Int] = []
+    }
+
+    private struct MetricReport {
+        var command: CommandResult
+        var commandMs: Int
+        var replyBytes: Int
+        var replyGroups: [UInt8]
+        var manualRecords: Int
+        var databaseRows: Int
+        var perDay: [Int]
+        var newRecords: Int
+        var rejected: [String: Int]
+        var source: String
+        var reason: String
+    }
+
+    private static let metrics = ["heart_rate", "temperature", "spo2", "blood_pressure"]
+    private static let kinds: [String: ManualStoreParser.Kind] = [
+        "heart_rate": .heartRate,
+        "temperature": .temperature,
+        "spo2": .bloodOxygen,
+        "blood_pressure": .bloodPressure
+    ]
+
     @Published private(set) var lastSuccessAt: Date?
-    @Published private(set) var lastDurationMs: Int = 0
-    @Published private(set) var lastError: String = ""
-    @Published private(set) var statuses: [String: MetricStatus] = [:]
     @Published private(set) var latest: [String: LatestSample] = [:]
     @Published private(set) var isReading = false
-    @Published private(set) var controlledReadConfirmed = false
+    private(set) var outcome: WatchHistoryLogic.Outcome?
+    /// Valid records found by the last run, from both sources.
+    private(set) var recordCount = 0
+    private var lastError = ""
+    private var lastAttemptAt = Date.distantPast
+    /// Published so that an open Settings screen shares the finished report, not the one from before the sync.
+    @Published private var durations: [(name: String, ms: Int)] = []
+    private var reports: [String: MetricReport] = [:]
 
     private var syncTask: Task<Void, Never>?
+    private var loadedCacheKey = ""
     private weak var ble: BleService?
     private weak var health: VeepooHealthService?
     private weak var auth: AuthService?
     private let staleAfter: TimeInterval = 15 * 60
-    private let confirmedKey = "tamyrflow.metric.history.controlledConfirmed"
+    /// Connect, launch and home appear almost together and need one read, not three.
+    private let forcedInterval: TimeInterval = 20
 
     func attach(ble: BleService, health: VeepooHealthService, auth: AuthService) {
         self.ble = ble
         self.health = health
         self.auth = auth
-        controlledReadConfirmed = UserDefaults.standard.bool(forKey: confirmedKey)
+        WatchFullSyncService.shared.attach(ble: ble, health: health)
         loadCache()
     }
 
-    func sync(reason: String, force: Bool) async {
-        if let syncTask {
-            await syncTask.value
-            return
+    /// `baseline` holds the database records that existed before AllData, so the full check can count new ones.
+    func sync(reason: String, force: Bool, baseline: Set<String>? = nil) async {
+        while let running = syncTask {
+            await running.value
+            if baseline == nil { return }
         }
-        if !force, let lastSuccessAt, Date().timeIntervalSince(lastSuccessAt) < staleAfter {
-            return
-        }
-        let task = Task { await self.performSync(reason: reason, allowGatedHistory: self.controlledReadConfirmed) }
-        syncTask = task
-        await task.value
-        if syncTask == task { syncTask = nil }
-    }
+        let isUserRequest = baseline != nil || reason.hasSuffix("pull")
+        let age = Date().timeIntervalSince(lastAttemptAt)
+        if !isUserRequest, age < (force ? forcedInterval : staleAfter) { return }
 
-    /// Explicit Beta check. Opens oxygen and temperature handlers only for this read.
-    func runControlledHistoryRead() async {
-        if let syncTask {
-            await syncTask.value
-        }
-        let task = Task { await self.performSync(reason: "controlled_check", allowGatedHistory: true) }
+        let task = Task { await self.performSync(baseline: baseline) }
         syncTask = task
         await task.value
-        if syncTask == task { syncTask = nil }
+        syncTask = nil
     }
 
     func noteManualSample(metric: String, value: Double, secondary: Double?, recordedAt: Date) {
@@ -94,45 +124,49 @@ final class MetricHistorySyncService: ObservableObject {
         saveCache()
     }
 
+    /// Identifies stored records without values, to tell new records from old ones.
+    func databaseKeys() -> Set<String> {
+        guard let tableID = deviceTableID() else { return [] }
+        return Set(Self.metrics.flatMap { readDatabase($0, tableID: tableID).samples }.map(Self.key))
+    }
+
     func reportLines() -> [String] {
+        let model = ble?.connectedDevice
         var lines = ["metricSync:"]
         lines.append("connection=\(ble?.linkPhase.rawValue ?? "unknown")")
+        lines.append("status=\(isReading ? "Running" : (outcome?.rawValue ?? "not_run"))")
         lines.append("lastSuccess=\(lastSuccessAt.map { ISO8601DateFormatter().string(from: $0) } ?? "none")")
-        lines.append("durationMs=\(lastDurationMs)")
         lines.append("lastError=\(lastError.isEmpty ? "none" : lastError)")
-        lines.append("controlledReadConfirmed=\(controlledReadConfirmed ? "yes" : "no")")
-        lines.append("temperatureType=\(ble?.connectedDevice?.temperatureType ?? 0)")
-        lines.append("oxygenType=\(ble?.connectedDevice?.oxygenType ?? 0)")
-        lines.append("handlerSignatures=\(TFMetricHistoryHandlerSignaturesMatch() ? "one_object" : "mismatch")")
-        lines.append("guardDropCount=\(TFDroppedDayDumpCount())")
-        let dropped = TFLastDroppedDayDumpName() ?? ""
-        lines.append("lastDroppedHandler=\(dropped.isEmpty ? "none" : dropped)")
-        for metric in ["heart_rate", "temperature", "spo2", "blood_pressure"] {
-            let status = statuses[metric]
+        lines.append("durationMs=\(durations.map(\.ms).reduce(0, +))")
+        lines.append("steps=\(durations.isEmpty ? "none" : durations.map { "\($0.name):\($0.ms)" }.joined(separator: ","))")
+        lines.append(
+            "temperatureType=\(model?.temperatureType ?? 0) oxygenType=\(model?.oxygenType ?? 0) bloodPressureType=\(model?.bloodPressureType ?? 0) stressType=\(model?.stressType ?? 0) fiveProtocolType=\(model?.fiveProtocolType ?? 0) saveDays=\(model?.saveDays ?? 0)"
+        )
+        for metric in Self.metrics {
+            let age = latest[metric].map { "\(Int(Date().timeIntervalSince($0.recordedAt) / 60))" } ?? "none"
+            guard let report = reports[metric] else {
+                lines.append("\(metric) status=not_synced newestAgeMin=\(age)")
+                continue
+            }
+            let groups = report.replyGroups.isEmpty ? "none" : report.replyGroups.map(String.init).joined(separator: "+")
             lines.append(
-                "\(metric) supported=\(status?.supported ?? "unknown") historyRead=\(status?.historyReadSupported ?? "unknown") bandCommand=\(status?.bandCommandExecuted ?? "no") callback=\(status?.callbackReceived ?? "no") guardBlocked=\(status?.callbackBlockedByGuard ?? "no") recordsBefore=\(status?.recordsBefore ?? 0) recordsAfter=\(status?.recordsAfter ?? 0) source=\(status?.source ?? "none") reason=\(status?.reason ?? "not_synced") error=\(status?.lastError ?? "none")"
+                "\(metric) watchStore=\(report.command.rawValue) commandMs=\(report.commandMs) replyBytes=\(report.replyBytes) replyGroups=\(groups) manualRecords=\(report.manualRecords) databaseRows=\(report.databaseRows) databaseValidByDay=\(report.perDay.map(String.init).joined(separator: "/")) newRecords=\(report.newRecords) rejected=\(WatchHistoryLogic.summary(report.rejected)) source=\(report.source) newestAgeMin=\(age) reason=\(report.reason)"
             )
         }
+        lines.append("goalProgress=\(GoalProgressStore.lastStatus)")
         return lines
     }
 
-    private struct BandTrace {
-        var executed = false
-        var callback = false
-        var blocked = false
-        var error = "none"
-        var records = 0
-    }
+    // MARK: - Sync
 
-    private func performSync(reason: String, allowGatedHistory: Bool) async {
-        let started = Date()
+    private func performSync(baseline: Set<String>?) async {
+        lastAttemptAt = Date()
         lastError = ""
-        isReading = true
-        defer {
-            isReading = false
-            lastDurationMs = Int(Date().timeIntervalSince(started) * 1000)
-            TFEndControlledMetricHistoryRead()
-        }
+        outcome = .failed
+        recordCount = 0
+        durations = []
+        reports = [:]
+        loadCache()
 
         guard let auth, let uid = auth.session?.user.id.uuidString else {
             lastError = "signed_out"
@@ -140,566 +174,376 @@ final class MetricHistorySyncService: ObservableObject {
         }
         guard let ble, ble.isWatchSessionReady, let health, health.isConnected else {
             lastError = "not_verified"
-            loadCache()
-            return
-        }
-        if health.isExclusiveMeasuring || health.operation != .idle {
-            lastError = "watch_busy"
-            return
-        }
-        if BetaSleepSyncService.shared.isSyncing {
-            lastError = "sleep_sync_active"
+            // Not a read attempt: the next connect must not be throttled by it.
+            lastAttemptAt = .distantPast
             return
         }
         guard let tableID = deviceTableID() else {
             lastError = "device_table_missing"
             return
         }
-        loadCache()
-        let peripheralKey = currentDeviceKey()
-        guard !peripheralKey.isEmpty else {
-            lastError = "device_identity_missing"
+        await health.waitUntilOperationIdle(timeoutSeconds: 5)
+        if health.isExclusiveMeasuring || health.operation != .idle {
+            lastError = "manual_measure_active"
+            return
+        }
+        guard WatchBleGate.acquire(.metricSync) else {
+            lastError = "watch_busy"
             return
         }
 
-        let dayCount = max(1, min(Int(ble.connectedDevice?.saveDays ?? 3), 7))
-        let beforeHeart = readHeart(tableID: tableID, dayCount: dayCount).count
-        let beforeBP = readBloodPressure(tableID: tableID, dayCount: dayCount).count
-        let beforeOxygen = readOxygen(tableID: tableID, dayCount: dayCount).count
-        let beforeTemp = readTemperature(tableID: tableID, dayCount: dayCount).count
-
-        var heartTrace = BandTrace()
-        var bpTrace = BandTrace()
-        var oxygenTrace = BandTrace()
-        var tempTrace = BandTrace()
-        var manualSamples: [LatestSample] = []
-
-        let heartRead = await readManualStore(dataTypeRaw: 1 << 1, timeoutSeconds: 12)
-        heartTrace.executed = heartRead.executed
-        heartTrace.callback = heartRead.callback
-        heartTrace.error = heartRead.error
-        manualSamples.append(contentsOf: heartRead.samples.filter { $0.metric == "heart_rate" })
-        heartTrace.records = heartRead.samples.filter { $0.metric == "heart_rate" }.count
-
-        let bpRead = await readManualStore(dataTypeRaw: 1 << 0, timeoutSeconds: 12)
-        bpTrace.executed = bpRead.executed
-        bpTrace.callback = bpRead.callback
-        bpTrace.error = bpRead.error
-        manualSamples.append(contentsOf: bpRead.samples.filter { $0.metric == "blood_pressure" })
-        bpTrace.records = bpRead.samples.filter { $0.metric == "blood_pressure" }.count
-        // A manual blood-pressure record can also carry the heart rate measured with it.
-        let heartsFromBP = bpRead.samples.filter { $0.metric == "heart_rate" }
-        if !heartsFromBP.isEmpty {
-            manualSamples.append(contentsOf: heartsFromBP)
-            heartTrace.records += heartsFromBP.count
-        }
-
-        let dropsBeforeGate = TFDroppedDayDumpCount()
-        if allowGatedHistory {
-            if TFBeginControlledMetricHistoryRead() {
-                oxygenTrace = await readOxygenFromWatch()
-                tempTrace = await readTemperatureFromWatch()
-                TFEndControlledMetricHistoryRead()
-            } else {
-                oxygenTrace.error = "handler_signature_or_original_missing"
-                tempTrace.error = "handler_signature_or_original_missing"
-                lastError = "metric_gate_refused"
+        isReading = true
+        let known = baseline ?? databaseKeys()
+        var reads: [String: ManualRead] = [:]
+        var silentCommands = 0
+        for metric in Self.metrics {
+            guard let kind = Self.kinds[metric] else { continue }
+            // The SDK waits 5 s per silent command. Two in a row mean that the watch does not answer this command.
+            guard silentCommands < 2, ble.isWatchSessionReady else {
+                reads[metric] = ManualRead(result: .skipped)
+                continue
             }
-        } else {
-            oxygenTrace.error = "awaiting_controlled_check"
-            tempTrace.error = "awaiting_controlled_check"
+            let read = await readManualStore(kind)
+            durations.append(("watch_\(metric)", read.durationMs))
+            silentCommands = read.result == .timeout ? silentCommands + 1 : 0
+            reads[metric] = read
         }
-        let dropsAfter = TFDroppedDayDumpCount()
-        if dropsAfter > dropsBeforeGate {
-            let dropped = TFLastDroppedDayDumpName() ?? ""
-            if dropped.contains("Oxygen") { oxygenTrace.blocked = true }
-            if dropped.contains("Temperature") { tempTrace.blocked = true }
-            if dropped.contains("FiveMinute") || dropped.contains("Daily") {
-                heartTrace.blocked = true
-                bpTrace.blocked = true
+        WatchBleGate.release(.metricSync)
+
+        let databaseStart = Date()
+        var collected: [LatestSample] = []
+        let seenManual = Set(UserDefaults.standard.stringArray(forKey: seenKey(userID: uid)) ?? [])
+        var manualKeys: Set<String> = []
+        for metric in Self.metrics {
+            let read = reads[metric] ?? ManualRead(result: .skipped)
+            let database = readDatabase(metric, tableID: tableID)
+            var rejected = database.rejected.merging(read.reply.rejected, uniquingKeysWith: +)
+            var manual: [LatestSample] = []
+            for record in read.reply.records where record.kind == Self.kinds[metric] {
+                let date = Date(timeIntervalSince1970: TimeInterval(record.timestamp))
+                guard date <= Date().addingTimeInterval(5 * 60) else {
+                    rejected["future_timestamp", default: 0] += 1
+                    continue
+                }
+                manual.append(LatestSample(metric: metric, value: record.value, secondary: record.secondary, recordedAt: date, source: "watch_manual_store"))
             }
+            let newManual = manual.filter { !seenManual.contains(Self.key($0)) }.count
+            let newStored = database.samples.filter { !known.contains(Self.key($0)) }.count
+            manualKeys.formUnion(manual.map(Self.key))
+            collected += manual + database.samples
+
+            let source = [manual.isEmpty ? nil : "watch_manual_store", database.samples.isEmpty ? nil : "sdk_database"]
+                .compactMap { $0 }
+                .joined(separator: "+")
+            reports[metric] = MetricReport(
+                command: read.result,
+                commandMs: read.durationMs,
+                replyBytes: read.byteCount,
+                replyGroups: read.reply.groupTypes,
+                manualRecords: manual.count,
+                databaseRows: database.rows,
+                perDay: database.perDay,
+                newRecords: newManual + newStored,
+                rejected: rejected,
+                source: source.isEmpty ? "none" : source,
+                reason: Self.reason(new: newManual + newStored, valid: manual.count + database.samples.count, rejected: rejected, command: read.result)
+            )
         }
-
-        let dbHeart = readHeart(tableID: tableID, dayCount: dayCount)
-        let dbBP = readBloodPressure(tableID: tableID, dayCount: dayCount)
-        let dbOxygen = readOxygen(tableID: tableID, dayCount: dayCount)
-        let dbTemp = readTemperature(tableID: tableID, dayCount: dayCount)
-        var collected = manualSamples
-        collected.append(contentsOf: dbHeart)
-        collected.append(contentsOf: dbBP)
-        collected.append(contentsOf: dbOxygen)
-        collected.append(contentsOf: dbTemp)
-
-        let afterHeart = dbHeart.count
-        let afterBP = dbBP.count
-        let afterOxygen = dbOxygen.count
-        let afterTemp = dbTemp.count
-
-        updateStatuses(
-            heart: heartTrace,
-            bloodPressure: bpTrace,
-            oxygen: oxygenTrace,
-            temperature: tempTrace,
-            before: (beforeHeart, beforeBP, beforeOxygen, beforeTemp),
-            after: (afterHeart, afterBP, afterOxygen, afterTemp),
-            allowGatedHistory: allowGatedHistory
-        )
+        durations.append(("database", Self.elapsed(since: databaseStart)))
 
         for sample in collected {
-            if let current = latest[sample.metric], current.recordedAt > sample.recordedAt { continue }
+            if let current = latest[sample.metric], current.recordedAt >= sample.recordedAt { continue }
             latest[sample.metric] = sample
         }
-        saveCache(userID: uid, deviceKey: peripheralKey)
+        saveCache()
+        recordCount = collected.count
+        isReading = false
 
-        if reason == "controlled_check",
-           oxygenTrace.error != "handler_signature_or_original_missing",
-           tempTrace.error != "handler_signature_or_original_missing",
-           !oxygenTrace.blocked,
-           !tempTrace.blocked,
-           oxygenTrace.error != "timeout",
-           tempTrace.error != "timeout",
-           ble.isWatchSessionReady {
-            controlledReadConfirmed = true
-            UserDefaults.standard.set(true, forKey: confirmedKey)
+        let commandErrors = Self.metrics.compactMap { metric -> String? in
+            switch reads[metric]?.result {
+            case .timeout, .skipped, nil: return "\(metric)_timeout"
+            case .failed: return "\(metric)_failed"
+            case .data, .empty: return nil
+            }
         }
+        outcome = WatchHistoryLogic.overall(
+            commandErrors: commandErrors,
+            metricsWithRecords: Set(collected.map(\.metric)).count,
+            metricCount: Self.metrics.count
+        )
+        if !commandErrors.isEmpty { lastError = commandErrors.joined(separator: "+") }
 
+        let persistStart = Date()
         do {
             try await persist(collected, userID: uid, auth: auth)
-            lastSuccessAt = Date()
-            UserDefaults.standard.set(lastSuccessAt, forKey: successKey(userID: uid, deviceKey: peripheralKey))
+            // The store keeps 10 records per type, so an answered type replaces its previous keys.
+            let answered = Self.metrics.filter { [.data, .empty].contains(reads[$0]?.result) }
+            let kept = seenManual.filter { key in !answered.contains { key.hasPrefix($0 + "|") } }
+            UserDefaults.standard.set(Array(kept.union(manualKeys)), forKey: seenKey(userID: uid))
+            if outcome == .complete {
+                lastSuccessAt = Date()
+                UserDefaults.standard.set(lastSuccessAt, forKey: "tamyrflow.metric.sync.\(loadedCacheKey)")
+            }
         } catch {
-            if RequestCancellation.isCancellation(error) {
-                lastError = "persist_cancelled"
-            } else {
-                lastError = "persist_failed"
-            }
+            lastError = RequestCancellation.isCancellation(error) ? "persist_cancelled" : "persist_failed"
+            if outcome == .complete { outcome = .partial }
         }
-        _ = reason
+        durations.append(("persist", Self.elapsed(since: persistStart)))
     }
 
-    private struct ManualRead {
-        var executed = false
-        var callback = false
-        var error = "none"
-        var samples: [LatestSample] = []
+    private static func reason(new: Int, valid: Int, rejected: [String: Int], command: CommandResult) -> String {
+        if new > 0 { return "new_records" }
+        if valid > 0 { return "only_known_records" }
+        if !rejected.isEmpty { return "all_records_rejected" }
+        switch command {
+        case .timeout, .skipped: return "watch_did_not_answer"
+        case .failed: return "command_failed"
+        case .data, .empty: return "no_saved_records"
+        }
     }
 
-    private func readManualStore(dataTypeRaw: UInt, timeoutSeconds: UInt64) async -> ManualRead {
-        guard let manager = VPBleCentralManage.sharedBleManager()?.peripheralManage else {
-            return ManualRead(error: "manager_missing")
+    // MARK: - Watch store
+
+    /// The SDK calls back with nil both when the store is empty and after its own 5 s timeout,
+    /// so the elapsed time tells them apart.
+    private func readManualStore(_ kind: ManualStoreParser.Kind) async -> ManualRead {
+        let startedAt = Date()
+        guard let manager = VPBleCentralManage.sharedBleManager()?.peripheralManage,
+              manager.responds(to: NSSelectorFromString("readManualTestDataWithTimestamp:dataType:result:")) else {
+            return ManualRead(result: .failed)
         }
-        guard manager.responds(to: NSSelectorFromString("readManualTestDataWithTimestamp:dataType:result:")) else {
-            return ManualRead(error: "manual_selector_missing")
-        }
-        let dataType = VPManualTestDataType(rawValue: dataTypeRaw)
-        return await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<ManualRead, Never>) in
             var resumed = false
-            let finish: (ManualRead) -> Void = { result in
+            let finish: (ManualRead) -> Void = { read in
                 guard !resumed else { return }
                 resumed = true
-                continuation.resume(returning: result)
+                var read = read
+                read.durationMs = Self.elapsed(since: startedAt)
+                continuation.resume(returning: read)
             }
-            var read = ManualRead(executed: true)
             let started = TFTryObjC {
-                manager.readManualTestData(withTimestamp: 0, dataType: dataType) { model in
+                manager.readManualTestData(withTimestamp: 0, dataType: VPManualTestDataType(rawValue: kind.requestMask)) { model in
                     Task { @MainActor in
-                        read.callback = true
-                        read.samples = Self.samples(fromManual: model)
-                        finish(read)
+                        guard let model else {
+                            finish(ManualRead(result: Self.elapsed(since: startedAt) >= 4_000 ? .timeout : .empty))
+                            return
+                        }
+                        guard let data = Self.replyData(of: model) else {
+                            finish(ManualRead(result: .failed))
+                            return
+                        }
+                        let reply = ManualStoreParser.parse(data)
+                        finish(ManualRead(result: reply.records.isEmpty ? .empty : .data, reply: reply, byteCount: data.count))
                     }
                 }
             }
-            if !started {
-                finish(ManualRead(executed: true, error: "manual_exception"))
+            guard started else {
+                finish(ManualRead(result: .failed))
                 return
             }
             Task {
-                try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
-                var timed = read
-                if !timed.callback { timed.error = "timeout" }
-                finish(timed)
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                finish(ManualRead(result: .timeout))
             }
         }
     }
 
-    private static func samples(fromManual model: VPManualTestDataModel?) -> [LatestSample] {
-        guard let model else { return [] }
-        let rows: [VPManualBloodPressureModel]
-        if let typed = model.bloodPressureArr as? [VPManualBloodPressureModel] {
-            rows = typed
-        } else if let array = model.bloodPressureArr as NSArray? {
-            rows = array.compactMap { $0 as? VPManualBloodPressureModel }
-        } else {
-            rows = []
-        }
-        var samples: [LatestSample] = []
-        for row in rows {
-            let date = Date(timeIntervalSince1970: TimeInterval(row.timestamp))
-            let heart = Double(row.heart)
-            if (30...250).contains(heart) {
-                samples.append(LatestSample(metric: "heart_rate", value: heart, secondary: nil, recordedAt: date, source: "watch_manual_store"))
-            }
-            let systolic = Double(row.h_bp)
-            let diastolic = Double(row.l_bp)
-            if systolic >= 60, systolic <= 250, diastolic >= 30, diastolic <= 180 {
-                samples.append(LatestSample(metric: "blood_pressure", value: systolic, secondary: diastolic, recordedAt: date, source: "watch_manual_store"))
-            }
-        }
-        return samples
+    /// The linked SDK keeps the whole reply in `sourceData` but exposes only blood pressure from it.
+    private static func replyData(of model: VPManualTestDataModel) -> Data? {
+        guard model.responds(to: NSSelectorFromString("sourceData")) else { return nil }
+        var data: Data?
+        _ = TFTryObjC { data = model.value(forKey: "sourceData") as? Data }
+        return data
     }
 
-    private func readOxygenFromWatch() async -> BandTrace {
-        let oxygenType = ble?.connectedDevice?.oxygenType ?? 0
-        guard oxygenType != 0 else {
-            return BandTrace(error: "oxygen_unsupported")
-        }
-        guard let manager = VPBleCentralManage.sharedBleManager()?.peripheralManage as? VPPeripheralManage else {
-            return BandTrace(error: "manager_missing")
-        }
-        return await waitForReadState(timeoutSeconds: 45, label: "oxygen") { finish in
-            manager.veepooSdkStartReadDeviceOxygenData { state, _, _, _ in
-                Task { @MainActor in
-                    finish(state.rawValue)
-                }
-            }
-        }
-    }
+    // MARK: - SDK database
 
-    private func readTemperatureFromWatch() async -> BandTrace {
-        let temperatureType = ble?.connectedDevice?.temperatureType ?? 0
-        if temperatureType == 0 {
-            return BandTrace(error: "temperature_unsupported")
-        }
-        if temperatureType == 5 {
-            // Header and the Manage implementation compare temperatureType with 5.
-            // Dedicated temperature read is not used. AllData is not started here.
-            return BandTrace(error: "temperature_type_5_requires_alldata")
-        }
-        guard let manager = VPBleCentralManage.sharedBleManager()?.peripheralManage as? VPPeripheralManage else {
-            return BandTrace(error: "manager_missing")
-        }
-        return await waitForReadState(timeoutSeconds: 45, label: "temperature") { finish in
-            manager.veepooSdkStartReadDeviceTemperatureData { state, _, _, _ in
-                Task { @MainActor in
-                    finish(state.rawValue)
-                }
-            }
-        }
-    }
-
-    private func waitForReadState(
-        timeoutSeconds: UInt64,
-        label: String,
-        start: (@escaping (Int) -> Void) -> Void
-    ) async -> BandTrace {
-        await withCheckedContinuation { continuation in
-            var resumed = false
-            var trace = BandTrace(executed: true)
-            let finish: (BandTrace) -> Void = { result in
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(returning: result)
-            }
-            let started = TFTryObjC {
-                start { raw in
-                    if raw == 2 {
-                        trace.callback = true
-                        finish(trace)
-                    } else if raw == 3 {
-                        trace.callback = true
-                        trace.error = "\(label)_invalid"
-                        finish(trace)
-                    }
-                }
-            }
-            if !started {
-                finish(BandTrace(executed: true, error: "\(label)_exception"))
-                return
-            }
-            Task {
-                try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
-                var timed = trace
-                if !timed.callback { timed.error = "timeout" }
-                finish(timed)
-            }
-        }
-    }
-
-    private func readHeart(tableID: String, dayCount: Int) -> [LatestSample] {
-        var samples: [LatestSample] = []
+    private func readDatabase(_ metric: String, tableID: String) -> DatabaseRead {
+        var read = DatabaseRead()
+        let dayCount = max(1, min(Int(ble?.connectedDevice?.saveDays ?? 3), 7))
         for offset in 0..<dayCount {
-            let dateStr = Self.dayString(offset)
-            var dict: NSDictionary?
-            _ = TFTryObjC {
-                dict = VPDataBaseOperation.veepooSDKGetOriginalData(withDate: dateStr, andTableID: tableID) as NSDictionary?
-            }
-            guard let dict else { continue }
+            let before = read.samples.count
+            let day = Self.dayString(offset)
             let dayStart = Self.dayStart(offset)
-            for (key, value) in dict {
-                let timeKey = String(describing: key)
-                guard let date = Self.date(dayStart: dayStart, timeKey: timeKey) else { continue }
-                guard let bpm = Self.number(in: value, keys: ["heartValue"]), (30...250).contains(bpm) else { continue }
-                samples.append(LatestSample(metric: "heart_rate", value: bpm, secondary: nil, recordedAt: date, source: "sdk_db_original"))
+            switch metric {
+            case "heart_rate":
+                var rows: NSDictionary?
+                _ = TFTryObjC { rows = VPDataBaseOperation.veepooSDKGetOriginalData(withDate: day, andTableID: tableID) as NSDictionary? }
+                for (key, value) in rows ?? [:] {
+                    read.rows += 1
+                    addHeartBlock(value, time: String(describing: key), dayStart: dayStart, to: &read)
+                }
+            case "blood_pressure":
+                for row in Self.rows({ VPDataBaseOperation.veepooSDKGetBloodData(withDate: day, andTableID: tableID) as NSArray? }) {
+                    read.rows += 1
+                    let systolic = Self.number(in: row, keys: ["systolic"]) ?? 0
+                    let diastolic = Self.number(in: row, keys: ["diastolic"]) ?? 0
+                    let valid = MetricRange.systolic.contains(systolic) && MetricRange.diastolic.contains(diastolic)
+                    add(valid ? systolic : nil, secondary: diastolic, metric: metric, date: Self.date(dayStart: dayStart, timeKey: Self.text(row["Time"])), to: &read)
+                }
+            case "spo2":
+                for row in Self.rows({ VPDataBaseOperation.veepooSDKGetDeviceOxygenData(withDate: day, andTableID: tableID) as NSArray? }) {
+                    read.rows += 1
+                    let value = Self.number(in: row, keys: ["OxygenValue", "oxygenValue"]) ?? 0
+                    let time = Self.text(row["Time"] ?? row["time"])
+                    add(MetricRange.oxygen.contains(value) ? value : nil, secondary: nil, metric: metric, date: Self.date(dayStart: dayStart, timeKey: time), to: &read)
+                }
+            case "temperature":
+                for row in Self.rows({ VPDataBaseOperation.veepooSDKGetDeviceTemperatureData(withDate: day, andTableID: tableID) as NSArray? }) {
+                    read.rows += 1
+                    let value = Self.number(in: row, keys: ["value"]) ?? 0
+                    let time = "\(Self.text(row["hour"])):\(Self.text(row["minute"]))"
+                    add(MetricRange.temperature.contains(value) ? value : nil, secondary: nil, metric: metric, date: Self.date(dayStart: dayStart, timeKey: time), to: &read)
+                }
+            default:
+                break
             }
+            read.perDay.append(read.samples.count - before)
         }
-        return samples
+        return read
     }
 
-    private func readBloodPressure(tableID: String, dayCount: Int) -> [LatestSample] {
-        var samples: [LatestSample] = []
-        for offset in 0..<dayCount {
-            let dateStr = Self.dayString(offset)
-            var rows: NSArray?
-            _ = TFTryObjC {
-                rows = VPDataBaseOperation.veepooSDKGetBloodData(withDate: dateStr, andTableID: tableID) as NSArray?
-            }
-            guard let rows else { continue }
-            let dayStart = Self.dayStart(offset)
-            for row in rows {
-                guard let dict = row as? NSDictionary else { continue }
-                let timeKey = String(describing: dict["Time"] ?? "")
-                guard let date = Self.date(dayStart: dayStart, timeKey: timeKey) else { continue }
-                let systolic = Self.number(in: dict, keys: ["systolic"]) ?? 0
-                let diastolic = Self.number(in: dict, keys: ["diastolic"]) ?? 0
-                guard systolic >= 60, systolic <= 250, diastolic >= 30, diastolic <= 180 else { continue }
-                samples.append(
-                    LatestSample(
-                        metric: "blood_pressure",
-                        value: systolic,
-                        secondary: diastolic,
-                        recordedAt: date,
-                        source: "sdk_db_blood"
+    private func addHeartBlock(_ value: Any, time: String, dayStart: Date, to read: inout DatabaseRead) {
+        guard let start = Self.date(dayStart: dayStart, timeKey: time) else {
+            read.rejected["bad_time", default: 0] += 1
+            return
+        }
+        guard let block = value as? NSDictionary else {
+            read.rejected["bad_row", default: 0] += 1
+            return
+        }
+        let readings = WatchHistoryLogic.heartReadings(
+            heartValue: Self.number(in: block, keys: ["heartValue"]),
+            ecgs: Self.numbers(block["ecgs"]),
+            ppgs: Self.numbers(block["ppgs"])
+        )
+        if readings.isEmpty { read.rejected["no_pulse_in_block", default: 0] += 1 }
+        for reading in readings {
+            add(reading.bpm, secondary: nil, metric: "heart_rate", date: start.addingTimeInterval(Double(reading.minute) * 60), to: &read)
+        }
+    }
+
+    private func add(_ value: Double?, secondary: Double?, metric: String, date: Date?, to read: inout DatabaseRead) {
+        guard let date else {
+            read.rejected["bad_time", default: 0] += 1
+            return
+        }
+        guard let value else {
+            read.rejected["empty_or_out_of_range", default: 0] += 1
+            return
+        }
+        guard date <= Date().addingTimeInterval(5 * 60) else {
+            read.rejected["future_timestamp", default: 0] += 1
+            return
+        }
+        read.samples.append(LatestSample(metric: metric, value: value, secondary: secondary, recordedAt: date, source: "sdk_database"))
+    }
+
+    // MARK: - Supabase
+
+    /// Writes the 10 newest records per metric. One lookup and one insert replace a request per record.
+    private func persist(_ samples: [LatestSample], userID: String, auth: AuthService) async throws {
+        struct Existing: Decodable { let recorded_at: String }
+        struct Insert: Encodable {
+            let user_id: String
+            let metric: String
+            let value: Double
+            let value_secondary: Double?
+            let unit: String
+            let recorded_at: String
+            let source: String
+            let meta: [String: String]
+        }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var inserts: [Insert] = []
+        for (metric, group) in Dictionary(grouping: samples, by: \.metric) {
+            let newest = group.sorted { $0.recordedAt > $1.recordedAt }.prefix(10)
+            guard let first = newest.last?.recordedAt, let last = newest.first?.recordedAt else { continue }
+            let response: PostgrestResponse<[Existing]> = try await auth.client
+                .from("measurements")
+                .select("recorded_at")
+                .eq("user_id", value: userID)
+                .eq("metric", value: metric)
+                .gte("recorded_at", value: iso.string(from: first.addingTimeInterval(-30)))
+                .lte("recorded_at", value: iso.string(from: last.addingTimeInterval(30)))
+                .execute()
+            var stored = response.value.compactMap { IndicatorsService.parseTimestamp($0.recorded_at) }
+            for sample in newest {
+                if stored.contains(where: { abs($0.timeIntervalSince(sample.recordedAt)) <= 30 }) { continue }
+                stored.append(sample.recordedAt)
+                inserts.append(
+                    Insert(
+                        user_id: userID,
+                        metric: metric,
+                        value: sample.value,
+                        value_secondary: sample.secondary,
+                        unit: Self.unit(for: metric),
+                        recorded_at: iso.string(from: sample.recordedAt),
+                        source: "device",
+                        meta: ["origin": sample.source]
                     )
                 )
             }
         }
-        return samples
+        guard !inserts.isEmpty else { return }
+        try await auth.client.from("measurements").insert(inserts).execute()
     }
 
-    private func readOxygen(tableID: String, dayCount: Int) -> [LatestSample] {
-        var samples: [LatestSample] = []
-        for offset in 0..<dayCount {
-            let dateStr = Self.dayString(offset)
-            var rows: NSArray?
-            _ = TFTryObjC {
-                rows = VPDataBaseOperation.veepooSDKGetDeviceOxygenData(withDate: dateStr, andTableID: tableID) as NSArray?
-            }
-            guard let rows else { continue }
-            let dayStart = Self.dayStart(offset)
-            for row in rows {
-                guard let dict = row as? NSDictionary else { continue }
-                let timeKey = String(describing: dict["Time"] ?? dict["time"] ?? "")
-                guard let date = Self.date(dayStart: dayStart, timeKey: timeKey) else { continue }
-                guard let spo2 = Self.number(in: dict, keys: ["OxygenValue", "oxygenValue"]), (70...100).contains(spo2) else { continue }
-                samples.append(LatestSample(metric: "spo2", value: spo2, secondary: nil, recordedAt: date, source: "sdk_db_oxygen"))
-            }
-        }
-        return samples
-    }
-
-    private func readTemperature(tableID: String, dayCount: Int) -> [LatestSample] {
-        var samples: [LatestSample] = []
-        let calendar = Calendar.current
-        for offset in 0..<dayCount {
-            let dateStr = Self.dayString(offset)
-            var rows: NSArray?
-            _ = TFTryObjC {
-                rows = VPDataBaseOperation.veepooSDKGetDeviceTemperatureData(withDate: dateStr, andTableID: tableID) as NSArray?
-            }
-            guard let rows else { continue }
-            let dayStart = Self.dayStart(offset)
-            let year = calendar.component(.year, from: dayStart)
-            for row in rows {
-                guard let dict = row as? NSDictionary else { continue }
-                guard let month = Self.intValue(dict["month"]),
-                      let day = Self.intValue(dict["day"]),
-                      let hour = Self.intValue(dict["hour"]),
-                      let minute = Self.intValue(dict["minute"]) else { continue }
-                var comps = DateComponents()
-                comps.year = year
-                comps.month = month
-                comps.day = day
-                comps.hour = hour
-                comps.minute = minute
-                guard let date = calendar.date(from: comps) else { continue }
-                guard let value = Self.number(in: dict, keys: ["value"]), value > 30, value < 45 else { continue }
-                samples.append(LatestSample(metric: "temperature", value: value, secondary: nil, recordedAt: date, source: "sdk_db_temperature"))
-            }
-        }
-        return samples
-    }
-
-    private func updateStatuses(
-        heart: BandTrace,
-        bloodPressure: BandTrace,
-        oxygen: BandTrace,
-        temperature: BandTrace,
-        before: (Int, Int, Int, Int),
-        after: (Int, Int, Int, Int),
-        allowGatedHistory: Bool
-    ) {
-        let temperatureType = ble?.connectedDevice?.temperatureType ?? 0
-        let oxygenType = ble?.connectedDevice?.oxygenType ?? 0
-        statuses["heart_rate"] = status(
-            supported: "yes",
-            history: "manual_store_yes_basic_day_command_stub",
-            trace: heart,
-            before: before.0,
-            after: after.0,
-            emptyReason: heart.callback ? "manual_store_empty_five_minute_not_requested" : "manual_store_no_callback"
-        )
-        statuses["blood_pressure"] = status(
-            supported: "unknown_until_records",
-            history: "manual_store_yes_basic_day_command_stub",
-            trace: bloodPressure,
-            before: before.1,
-            after: after.1,
-            emptyReason: bloodPressure.callback ? "manual_store_empty_five_minute_not_requested" : "manual_store_no_callback"
-        )
-        statuses["spo2"] = status(
-            supported: oxygenType == 0 ? "no" : "yes",
-            history: "dedicated_oxygen_command",
-            trace: oxygen,
-            before: before.2,
-            after: after.2,
-            emptyReason: allowGatedHistory ? (oxygen.callback ? "no_saved_records" : oxygen.error) : "awaiting_controlled_check"
-        )
-        statuses["temperature"] = status(
-            supported: temperatureType == 0 ? "no" : "yes",
-            history: temperatureType == 5 ? "type_5_alldata_not_started" : "dedicated_temperature_command",
-            trace: temperature,
-            before: before.3,
-            after: after.3,
-            emptyReason: allowGatedHistory ? (temperature.callback ? "no_saved_records" : temperature.error) : "awaiting_controlled_check"
-        )
-    }
-
-    private func status(
-        supported: String,
-        history: String,
-        trace: BandTrace,
-        before: Int,
-        after: Int,
-        emptyReason: String
-    ) -> MetricStatus {
-        let source: String
-        if after > 0 {
-            source = "watch_or_sdk_db"
-        } else {
-            source = "none"
-        }
-        let reason: String
-        if after > 0 {
-            reason = "ok"
-        } else if trace.blocked {
-            reason = "callback_blocked_by_crash_guard"
-        } else {
-            reason = emptyReason
-        }
-        return MetricStatus(
-            supported: supported,
-            historyReadSupported: history,
-            bandCommandExecuted: trace.executed ? "yes" : "no",
-            callbackReceived: trace.callback ? "yes" : "no",
-            callbackBlockedByGuard: trace.blocked ? "yes" : "no",
-            recordsBefore: before,
-            recordsAfter: after,
-            source: source,
-            reason: reason,
-            lastError: trace.error
-        )
-    }
-
-    private func persist(_ samples: [LatestSample], userID: String, auth: AuthService) async throws {
-        guard !samples.isEmpty else { return }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let newest = samples.sorted { $0.recordedAt > $1.recordedAt }
-        var written = 0
-        for sample in newest {
-            if written >= 40 { break }
-            let start = sample.recordedAt.addingTimeInterval(-30)
-            let end = sample.recordedAt.addingTimeInterval(30)
-            struct Existing: Decodable { let id: UUID }
-            let existing: PostgrestResponse<[Existing]> = try await auth.client
-                .from("measurements")
-                .select("id")
-                .eq("user_id", value: userID)
-                .eq("metric", value: sample.metric)
-                .gte("recorded_at", value: iso.string(from: start))
-                .lte("recorded_at", value: iso.string(from: end))
-                .limit(1)
-                .execute()
-            if !existing.value.isEmpty { continue }
-            if sample.metric == "blood_pressure", sample.secondary == nil { continue }
-
-            struct Insert: Encodable {
-                let user_id: String
-                let metric: String
-                let value: Double
-                let value_secondary: Double?
-                let unit: String
-                let recorded_at: String
-                let source: String
-                let meta: [String: String]
-            }
-            do {
-                try await auth.client
-                    .from("measurements")
-                    .insert(
-                        Insert(
-                            user_id: userID,
-                            metric: sample.metric,
-                            value: sample.value,
-                            value_secondary: sample.secondary,
-                            unit: Self.unit(for: sample.metric),
-                            recorded_at: iso.string(from: sample.recordedAt),
-                            source: "device",
-                            meta: ["origin": sample.source]
-                        )
-                    )
-                    .execute()
-                written += 1
-            } catch {
-                if RequestCancellation.isCancellation(error) { throw error }
-                lastError = "persist_partial"
-            }
-        }
-    }
+    // MARK: - Cache
 
     private func deviceTableID() -> String? {
         let mac = ble?.connectedDevice?.deviceAddress?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return mac.isEmpty ? nil : mac
     }
 
-    private func currentDeviceKey() -> String {
-        guard let peripheral = ble?.connectedDevice?.peripheral else { return "" }
-        return peripheral.identifier.uuidString
+    /// The saved pairing gives the key before the watch connects, so the last values show at once.
+    private func cacheKey() -> String? {
+        guard let uid = auth?.session?.user.id.uuidString else { return nil }
+        let device = ble?.connectedDevice?.peripheral?.identifier.uuidString ?? WatchPairingStore.load(userID: uid)?.peripheralUUID
+        guard let device, !device.isEmpty else { return nil }
+        return "\(uid).\(device)"
     }
 
-    private func loadCache() {
-        guard let uid = auth?.session?.user.id.uuidString else { return }
-        let deviceKey = currentDeviceKey()
-        guard !deviceKey.isEmpty,
-              let data = UserDefaults.standard.data(forKey: cacheKey(userID: uid, deviceKey: deviceKey)),
-              let decoded = try? JSONDecoder().decode([String: LatestSample].self, from: data) else { return }
-        latest = decoded
-        lastSuccessAt = UserDefaults.standard.object(forKey: successKey(userID: uid, deviceKey: deviceKey)) as? Date
+    private func seenKey(userID: String) -> String { "tamyrflow.metric.seen.\(userID)" }
+
+    func loadCache() {
+        let key = cacheKey() ?? ""
+        guard key != loadedCacheKey else { return }
+        loadedCacheKey = key
+        latest = [:]
+        lastSuccessAt = nil
+        guard !key.isEmpty else { return }
+        lastSuccessAt = UserDefaults.standard.object(forKey: "tamyrflow.metric.sync.\(key)") as? Date
+        if let data = UserDefaults.standard.data(forKey: "tamyrflow.metric.latest.\(key)"),
+           let decoded = try? JSONDecoder().decode([String: LatestSample].self, from: data) {
+            latest = decoded
+        }
     }
 
-    private func saveCache(userID: String? = nil, deviceKey: String? = nil) {
-        guard let uid = userID ?? auth?.session?.user.id.uuidString else { return }
-        let keyDevice = deviceKey ?? currentDeviceKey()
-        guard !keyDevice.isEmpty, let data = try? JSONEncoder().encode(latest) else { return }
-        UserDefaults.standard.set(data, forKey: cacheKey(userID: uid, deviceKey: keyDevice))
+    private func saveCache() {
+        guard let key = cacheKey(), let data = try? JSONEncoder().encode(latest) else { return }
+        UserDefaults.standard.set(data, forKey: "tamyrflow.metric.latest.\(key)")
     }
 
-    private func cacheKey(userID: String, deviceKey: String) -> String {
-        "tamyrflow.metric.latest.\(userID).\(deviceKey)"
+    // MARK: - Helpers
+
+    private static func key(_ sample: LatestSample) -> String {
+        "\(sample.metric)|\(Int(sample.recordedAt.timeIntervalSince1970))"
     }
 
-    private func successKey(userID: String, deviceKey: String) -> String {
-        "tamyrflow.metric.sync.\(userID).\(deviceKey)"
+    private static func elapsed(since date: Date) -> Int { Int(Date().timeIntervalSince(date) * 1000) }
+
+    private static func rows(_ query: () -> NSArray?) -> [NSDictionary] {
+        var result: NSArray?
+        _ = TFTryObjC { result = query() }
+        return result?.compactMap { $0 as? NSDictionary } ?? []
+    }
+
+    private static func text(_ value: Any?) -> String { value.map { String(describing: $0) } ?? "" }
+
+    private static func numbers(_ value: Any?) -> [Double] {
+        (value as? NSArray)?.map { number(in: $0, keys: []) ?? (($0 as? String).flatMap(Double.init) ?? 0) } ?? []
     }
 
     private static func unit(for metric: String) -> String {
@@ -742,12 +586,6 @@ final class MetricHistorySyncService: ObservableObject {
             if let number = dict[key] as? NSNumber { return number.doubleValue }
             if let text = dict[key] as? String, let parsed = Double(text) { return parsed }
         }
-        return nil
-    }
-
-    private static func intValue(_ value: Any?) -> Int? {
-        if let number = value as? NSNumber { return number.intValue }
-        if let text = value as? String { return Int(text) }
         return nil
     }
 }

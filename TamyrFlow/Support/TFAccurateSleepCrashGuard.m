@@ -45,13 +45,32 @@ static TFOneDaySleepIMP TFOriginalHandleOneDayAllSleepData = NULL;
 #endif
 static TFOneDaySleepIMP TFOriginalHandleOneDayAllFiveMinuteData = NULL;
 static TFOneDaySleepIMP TFOriginalHandleOneDayDailyData = NULL;
-static TFOneDaySleepIMP TFOriginalHandleOneDayOxygenData = NULL;
-static TFOneDaySleepIMP TFOriginalHandleOneDayTemperatureData = NULL;
 
 static atomic_bool TFControlledParseActive = false;
-static atomic_bool TFMetricHistoryReadActive = false;
-static atomic_int TFDayDumpDropCount = 0;
-static char TFLastDayDumpDrop[96] = {0};
+
+/// Counts which day handlers the SDK really called. Updated on the BLE queue, read on the main thread.
+typedef NS_ENUM(NSUInteger, TFDayHandler) {
+    TFDayHandlerDaily = 0,
+    TFDayHandlerFiveMinute,
+    TFDayHandlerTemperature,
+    TFDayHandlerOxygen,
+    TFDayHandlerHRV,
+    TFDayHandlerOther,
+    TFDayHandlerCount
+};
+static atomic_int TFForwardedPackets[TFDayHandlerCount];
+static atomic_int TFDroppedPackets[TFDayHandlerCount];
+static atomic_int TFParserExceptions[TFDayHandlerCount];
+
+static TFDayHandler TFDayHandlerForSelector(SEL selector) {
+    const char *name = sel_getName(selector);
+    if (strcmp(name, "handleOneDayDailyData:") == 0) { return TFDayHandlerDaily; }
+    if (strcmp(name, "handleOneDayAllFiveMinuteData:") == 0) { return TFDayHandlerFiveMinute; }
+    if (strcmp(name, "handleOneDayTemperatureData:") == 0) { return TFDayHandlerTemperature; }
+    if (strcmp(name, "handleOneDayOxygenData:") == 0) { return TFDayHandlerOxygen; }
+    if (strcmp(name, "handleOneDayHRVData:") == 0) { return TFDayHandlerHRV; }
+    return TFDayHandlerOther;
+}
 
 #pragma mark - NSString(Time) presence
 
@@ -126,61 +145,61 @@ BOOL TFIsControlledAccurateSleepParseActive(void) {
     return atomic_load(&TFControlledParseActive) ? YES : NO;
 }
 
-static BOOL TFEncodingIsOneObjectHandler(const char *encoding) {
-    if (encoding == NULL) {
+/// `void (id, SEL, id)`. An NSInteger argument declared as `id` crashes in objc_retain,
+/// so the runtime encoding is compared before any handler is opened.
+static BOOL TFTakesOneObject(Class cls, NSString *selectorName) {
+    Method method = class_getInstanceMethod(cls, NSSelectorFromString(selectorName));
+    if (method == NULL || method_getNumberOfArguments(method) != 3) {
         return NO;
     }
-    // instancetype methods: v@:@  or  v24@0:8@16
-    if (strcmp(encoding, "v@:@") == 0 || strcmp(encoding, "v24@0:8@16") == 0) {
-        return YES;
-    }
-    return NO;
+    char returnType[8] = {0};
+    char argumentType[8] = {0};
+    method_getReturnType(method, returnType, sizeof(returnType));
+    method_getArgumentType(method, 2, argumentType, sizeof(argumentType));
+    return returnType[0] == 'v' && argumentType[0] == '@';
 }
 
-BOOL TFMetricHistoryHandlerSignaturesMatch(void) {
+BOOL TFAllDataHandlerSignaturesMatch(void) {
     Class manageClass = [VPPeripheralManage class];
-    Method oxygen = class_getInstanceMethod(manageClass, NSSelectorFromString(@"handleOneDayOxygenData:"));
-    Method temperature = class_getInstanceMethod(manageClass, NSSelectorFromString(@"handleOneDayTemperatureData:"));
-    if (oxygen == NULL || temperature == NULL) {
-        return NO;
+    for (NSString *name in @[@"handleOneDayAllSleepData:", @"handleOneDayAllFiveMinuteData:", @"handleOneDayDailyData:"]) {
+        if (!TFTakesOneObject(manageClass, name)) {
+            return NO;
+        }
     }
-    return TFEncodingIsOneObjectHandler(method_getTypeEncoding(oxygen)) &&
-        TFEncodingIsOneObjectHandler(method_getTypeEncoding(temperature));
+    Method parser = class_getInstanceMethod(
+        NSClassFromString(@"VPHandleDeviceDailyData"),
+        NSSelectorFromString(@"handleOneDayDailyData:dayNumber:isCorver:protocolType:")
+    );
+    return parser != NULL && method_getNumberOfArguments(parser) == 6;
 }
 
-BOOL TFBeginControlledMetricHistoryRead(void) {
-    if (!TFMetricHistoryHandlerSignaturesMatch()) {
-        NSLog(@"[TamyrFlow] metric history read refused: handler signature mismatch");
-        return NO;
-    }
-    if (TFOriginalHandleOneDayOxygenData == NULL || TFOriginalHandleOneDayTemperatureData == NULL) {
-        NSLog(@"[TamyrFlow] metric history read refused: original handlers missing");
-        return NO;
-    }
-    atomic_store(&TFMetricHistoryReadActive, true);
-    NSLog(@"[TamyrFlow] metric history handlers opened");
-    return YES;
-}
-
-void TFEndControlledMetricHistoryRead(void) {
-    if (atomic_exchange(&TFMetricHistoryReadActive, false)) {
-        NSLog(@"[TamyrFlow] metric history handlers closed");
+void TFResetDayHandlerCounters(void) {
+    for (NSUInteger index = 0; index < TFDayHandlerCount; index++) {
+        atomic_store(&TFForwardedPackets[index], 0);
+        atomic_store(&TFDroppedPackets[index], 0);
+        atomic_store(&TFParserExceptions[index], 0);
     }
 }
 
-BOOL TFMetricHistoryReadIsActive(void) {
-    return atomic_load(&TFMetricHistoryReadActive) ? YES : NO;
-}
-
-NSInteger TFDroppedDayDumpCount(void) {
-    return atomic_load(&TFDayDumpDropCount);
-}
-
-NSString *TFLastDroppedDayDumpName(void) {
-    if (TFLastDayDumpDrop[0] == 0) {
-        return @"";
+NSString *TFDayHandlerReport(void) {
+    NSArray<NSString *> *names = @[@"daily", @"fiveMinute", @"temperature", @"oxygen", @"hrv", @"other"];
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSUInteger index = 0; index < TFDayHandlerCount; index++) {
+        [parts addObject:[NSString stringWithFormat:@"%@=%d/%d/%d",
+            names[index],
+            atomic_load(&TFForwardedPackets[index]),
+            atomic_load(&TFDroppedPackets[index]),
+            atomic_load(&TFParserExceptions[index])]];
     }
-    return [NSString stringWithUTF8String:TFLastDayDumpDrop] ?: @"";
+    return [parts componentsJoinedByString:@" "];
+}
+
+NSInteger TFDayHandlerExceptionCount(void) {
+    NSInteger total = 0;
+    for (NSUInteger index = 0; index < TFDayHandlerCount; index++) {
+        total += atomic_load(&TFParserExceptions[index]);
+    }
+    return total;
 }
 
 #pragma mark - Sleep stubs / gated forward
@@ -203,53 +222,20 @@ static id TFDropAccurateSleepModelFactory(id self, SEL _cmd, NSData *data, NSInt
 }
 #endif
 
-static void TFNoteDroppedDayDump(SEL selector) {
-    atomic_fetch_add(&TFDayDumpDropCount, 1);
-    const char *name = sel_getName(selector);
-    if (name != NULL) {
-        strncpy(TFLastDayDumpDrop, name, sizeof(TFLastDayDumpDrop) - 1);
-        TFLastDayDumpDrop[sizeof(TFLastDayDumpDrop) - 1] = 0;
-    }
-}
-
 static void TFDropPacket(id self, SEL _cmd, id arg) {
     (void)arg;
-    TFNoteDroppedDayDump(_cmd);
+    atomic_fetch_add(&TFDroppedPackets[TFDayHandlerForSelector(_cmd)], 1);
     NSLog(@"[TamyrFlow] dropped Veepoo day-dump (%@) on %@", NSStringFromSelector(_cmd), NSStringFromClass([self class]));
-}
-
-/// Oxygen and temperature packets are forwarded only during a controlled Beta history read.
-/// The handlers take one object. HRV stays dropped. Sleep sync does not open these handlers.
-static void TFGateMetricDayPacket(id self, SEL _cmd, id arg, TFOneDaySleepIMP original, NSString *label) {
-    if (atomic_load(&TFMetricHistoryReadActive) && original) {
-        @try {
-            original(self, _cmd, arg);
-        } @catch (NSException *exception) {
-            NSLog(
-                @"[TamyrFlow] controlled %@ exception: %@ — %@",
-                label,
-                exception.name,
-                exception.reason ?: @""
-            );
-        }
-        return;
-    }
-    TFDropPacket(self, _cmd, arg);
-}
-
-static void TFGateOneDayOxygenData(id self, SEL _cmd, id arg) {
-    TFGateMetricDayPacket(self, _cmd, arg, TFOriginalHandleOneDayOxygenData, @"handleOneDayOxygenData");
-}
-
-static void TFGateOneDayTemperatureData(id self, SEL _cmd, id arg) {
-    TFGateMetricDayPacket(self, _cmd, arg, TFOriginalHandleOneDayTemperatureData, @"handleOneDayTemperatureData");
 }
 
 static void TFForwardOneDayPacket(id self, SEL _cmd, id arg, TFOneDaySleepIMP original, NSString *label) {
     if (TFShouldForwardAccurateSleepParse() && original) {
+        TFDayHandler handler = TFDayHandlerForSelector(_cmd);
+        atomic_fetch_add(&TFForwardedPackets[handler], 1);
         @try {
             original(self, _cmd, arg);
         } @catch (NSException *exception) {
+            atomic_fetch_add(&TFParserExceptions[handler], 1);
             NSLog(
                 @"[TamyrFlow] controlled %@ exception: %@ — %@",
                 label,
@@ -450,15 +436,7 @@ void TFInstallAccurateSleepCrashGuard(void) {
         }
 #endif
         TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayHRVData:"));
-        previous = NULL;
-        if (TFReplaceInstanceIMP(
-            manageClass,
-            NSSelectorFromString(@"handleOneDayOxygenData:"),
-            (IMP)TFGateOneDayOxygenData,
-            &previous
-        )) {
-            TFOriginalHandleOneDayOxygenData = (TFOneDaySleepIMP)previous;
-        }
+        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayOxygenData:"));
         previous = NULL;
         if (TFReplaceInstanceIMP(
             manageClass,
@@ -477,15 +455,7 @@ void TFInstallAccurateSleepCrashGuard(void) {
         )) {
             TFOriginalHandleOneDayAllFiveMinuteData = (TFOneDaySleepIMP)previous;
         }
-        previous = NULL;
-        if (TFReplaceInstanceIMP(
-            manageClass,
-            NSSelectorFromString(@"handleOneDayTemperatureData:"),
-            (IMP)TFGateOneDayTemperatureData,
-            &previous
-        )) {
-            TFOriginalHandleOneDayTemperatureData = (TFOneDaySleepIMP)previous;
-        }
+        TFDropInstanceSelector(manageClass, NSSelectorFromString(@"handleOneDayTemperatureData:"));
 
         Class addManageClass = NSClassFromString(@"VPPeripheralAddManage");
         TFDropInstanceSelector(addManageClass, NSSelectorFromString(@"sdk_handleOneDayAllSleepData:"));

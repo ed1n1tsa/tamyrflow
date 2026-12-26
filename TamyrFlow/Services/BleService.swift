@@ -713,6 +713,7 @@ extension BleService {
         lines.append("events:")
         lines.append(contentsOf: linkEvents)
         lines.append(contentsOf: MetricHistorySyncService.shared.reportLines())
+        lines.append(contentsOf: WatchFullSyncService.shared.reportLines())
         return lines.joined(separator: "\n")
     }
 

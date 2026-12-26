@@ -13,6 +13,7 @@ struct AppSettingsView: View {
     #endif
     #if TAMYRFLOW_BETA
     @ObservedObject private var betaSync = BetaSleepSyncService.shared
+    @ObservedObject private var fullSync = WatchFullSyncService.shared
     @ObservedObject private var metricSync = MetricHistorySyncService.shared
     #endif
 
@@ -48,7 +49,7 @@ struct AppSettingsView: View {
                         sectionTitle(L10n.BetaTest.section)
                         betaTestingCard
                         betaBluetoothCard
-                        betaHistoryCheckCard
+                        betaFullSyncCard
                         #endif
                     }
                     .padding(.horizontal, ProfileTheme.contentInset)
@@ -138,26 +139,26 @@ struct AppSettingsView: View {
         .buttonStyle(.plain)
     }
 
-    private var betaHistoryCheckCard: some View {
+    private var betaFullSyncCard: some View {
         Button {
-            Task { await MetricHistorySyncService.shared.runControlledHistoryRead() }
+            Task { await fullSync.run() }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "waveform.path.ecg.rectangle")
+                Image(systemName: "arrow.triangle.2.circlepath")
                     .foregroundStyle(ProfileTheme.accent)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(ProfileTheme.accent.opacity(0.16)))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.BetaTest.historyCheck)
+                    Text(L10n.BetaTest.fullSync)
                         .font(AppFont.interBold(15))
                         .foregroundStyle(.white)
-                    Text(L10n.BetaTest.historyCheckSub)
+                    Text(fullSyncDetail)
                         .font(AppFont.interBold(12))
                         .foregroundStyle(ProfileTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                if metricSync.isReading {
+                if fullSync.isRunning {
                     ProgressView().tint(.white)
                 }
             }
@@ -165,7 +166,21 @@ struct AppSettingsView: View {
             .profileCard()
         }
         .buttonStyle(.plain)
-        .disabled(metricSync.isReading)
+        .disabled(fullSync.isRunning)
+    }
+
+    private var fullSyncDetail: String {
+        if fullSync.isRunning {
+            let progress = fullSync.stages.last.map { " \(fullSync.stages.count) · \($0.progress)%" } ?? ""
+            return L10n.BetaTest.fullSyncRunning + progress
+        }
+        switch fullSync.outcome {
+        case .complete: return L10n.BetaTest.fullSyncComplete
+        case .partial: return L10n.BetaTest.fullSyncPartial
+        case .timeout: return L10n.BetaTest.fullSyncTimeout
+        case .failed: return L10n.BetaTest.fullSyncFailed
+        case nil: return L10n.BetaTest.fullSyncSub
+        }
     }
 
     private var betaBluetoothCard: some View {

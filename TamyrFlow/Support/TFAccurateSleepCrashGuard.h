@@ -20,22 +20,14 @@ void TFEndControlledAccurateSleepParse(void);
 
 BOOL TFIsControlledAccurateSleepParseActive(void);
 
-/// Opens oxygen and temperature day handlers for one Beta history read.
-/// Refuses when the Objective-C signatures are not a single object argument
-/// or the original implementations were not saved. HRV stays dropped.
-BOOL TFBeginControlledMetricHistoryRead(void);
+/// YES when every handler that AllData needs has the argument types the stubs were written for.
+BOOL TFAllDataHandlerSignaturesMatch(void);
 
-/// Closes the metric-history gate. Safe to call when the gate is not active.
-void TFEndControlledMetricHistoryRead(void);
+void TFResetDayHandlerCounters(void);
 
-BOOL TFMetricHistoryReadIsActive(void);
+/// `name=forwarded/dropped/exceptions` per day handler. Contains packet counts only.
+NSString *TFDayHandlerReport(void);
 
-/// YES when handleOneDayOxygenData: and handleOneDayTemperatureData: take one object.
-BOOL TFMetricHistoryHandlerSignaturesMatch(void);
-
-NSInteger TFDroppedDayDumpCount(void);
-
-/// Last dropped handler name, or empty. Not a medical value.
-NSString *TFLastDroppedDayDumpName(void);
+NSInteger TFDayHandlerExceptionCount(void);
 
 NS_ASSUME_NONNULL_END

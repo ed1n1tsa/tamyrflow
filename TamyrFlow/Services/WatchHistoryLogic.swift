@@ -1,0 +1,186 @@
+import Foundation
+
+/// Decodes the reply of `readManualTestDataWithTimestamp:dataType:result:`.
+///
+/// VeepooBleSDK 2.2.69.15 sends the type mask to the watch unchanged but parses only group 0
+/// (blood pressure). The layout of the other groups was taken from the official 2.2.121.15 parser:
+///
+///     A1 <len> <type> <bodyLength u32>  then `bodyLength` bytes of records
+///     B0 <recordLength u32>             then `recordLength` bytes of fields
+///     C0 <len> <timestamp u32>          C2 <len> <payload>
+enum ManualStoreParser {
+    /// Bit index in the request mask and group type in the reply.
+    enum Kind: UInt8, CaseIterable {
+        case bloodPressure = 0
+        case heartRate = 1
+        case bloodOxygen = 4
+        case temperature = 5
+
+        var requestMask: UInt { 1 << UInt(rawValue) }
+    }
+
+    struct Record: Equatable {
+        var kind: Kind
+        var timestamp: UInt32
+        var value: Double
+        var secondary: Double?
+    }
+
+    struct Reply: Equatable {
+        var records: [Record] = []
+        /// Group types present in the reply, including types this app does not use.
+        var groupTypes: [UInt8] = []
+        var rejected: [String: Int] = [:]
+    }
+
+    static func parse(_ data: Data) -> Reply {
+        let bytes = [UInt8](data)
+        var reply = Reply()
+        var offset = 0
+        while offset < bytes.count {
+            guard bytes[offset] == 0xA1, offset + 7 <= bytes.count else {
+                reply.rejected["bad_group_header", default: 0] += 1
+                break
+            }
+            let headerEnd = offset + 2 + Int(bytes[offset + 1])
+            let type = bytes[offset + 2]
+            guard let bodyLength = uint32(bytes, at: offset + 3),
+                  headerEnd <= bytes.count,
+                  Int(bodyLength) <= bytes.count - headerEnd else {
+                reply.rejected["truncated_group", default: 0] += 1
+                break
+            }
+            reply.groupTypes.append(type)
+            let bodyEnd = headerEnd + Int(bodyLength)
+            if let kind = Kind(rawValue: type) {
+                parseRecords(Array(bytes[headerEnd..<bodyEnd]), kind: kind, into: &reply)
+            }
+            offset = max(bodyEnd, offset + 1)
+        }
+        return reply
+    }
+
+    private static func parseRecords(_ bytes: [UInt8], kind: Kind, into reply: inout Reply) {
+        var offset = 0
+        while offset < bytes.count {
+            guard bytes[offset] == 0xB0, let length = uint32(bytes, at: offset + 1),
+                  Int(length) <= bytes.count - offset - 5 else {
+                reply.rejected["bad_record_header", default: 0] += 1
+                return
+            }
+            let end = offset + 5 + Int(length)
+            switch parseRecord(Array(bytes[(offset + 5)..<end]), kind: kind) {
+            case .success(let record): reply.records.append(record)
+            case .failure(let reason): reply.rejected[reason.rawValue, default: 0] += 1
+            }
+            offset = end
+        }
+    }
+
+    private enum Rejection: String, Error {
+        case missingTimestamp = "missing_timestamp"
+        case missingPayload = "missing_payload"
+        case outOfRange = "out_of_range"
+    }
+
+    private static func parseRecord(_ bytes: [UInt8], kind: Kind) -> Result<Record, Rejection> {
+        var timestamp: UInt32 = 0
+        var payload: [UInt8] = []
+        var offset = 0
+        while offset + 2 <= bytes.count {
+            // C4 carries a 32-bit length, the other fields an 8-bit one.
+            let field = bytes[offset]
+            let start: Int
+            let length: Int
+            if field == 0xC4 {
+                guard let long = uint32(bytes, at: offset + 1) else { break }
+                start = offset + 5
+                length = Int(long)
+            } else {
+                start = offset + 2
+                length = Int(bytes[offset + 1])
+            }
+            guard length <= bytes.count - start else { break }
+            if field == 0xC0, let value = uint32(bytes, at: start) { timestamp = value }
+            if field == 0xC2 { payload = Array(bytes[start..<(start + length)]) }
+            offset = start + length
+        }
+        guard timestamp > 0 else { return .failure(.missingTimestamp) }
+
+        func word(_ index: Int) -> Double? {
+            guard index + 2 <= payload.count else { return nil }
+            return Double(UInt16(payload[index]) | UInt16(payload[index + 1]) << 8)
+        }
+
+        switch kind {
+        case .heartRate, .bloodOxygen:
+            guard !payload.isEmpty else { return .failure(.missingPayload) }
+            let range = kind == .heartRate ? MetricRange.heartRate : MetricRange.oxygen
+            // The payload is an array of readings. The last valid one is the end of the measurement.
+            guard let value = payload.map(Double.init).last(where: range.contains) else {
+                return .failure(.outOfRange)
+            }
+            return .success(Record(kind: kind, timestamp: timestamp, value: value, secondary: nil))
+        case .temperature:
+            // Skin temperature first, body temperature second, both in tenths of a degree.
+            guard let raw = word(2) else { return .failure(.missingPayload) }
+            let value = raw / 10
+            guard MetricRange.temperature.contains(value) else { return .failure(.outOfRange) }
+            return .success(Record(kind: kind, timestamp: timestamp, value: value, secondary: nil))
+        case .bloodPressure:
+            guard let systolic = word(2), let diastolic = word(4) else { return .failure(.missingPayload) }
+            guard MetricRange.systolic.contains(systolic), MetricRange.diastolic.contains(diastolic) else {
+                return .failure(.outOfRange)
+            }
+            return .success(Record(kind: kind, timestamp: timestamp, value: systolic, secondary: diastolic))
+        }
+    }
+
+    private static func uint32(_ bytes: [UInt8], at index: Int) -> UInt32? {
+        guard index >= 0, index + 4 <= bytes.count else { return nil }
+        return (0..<4).reduce(UInt32(0)) { $0 | UInt32(bytes[index + $1]) << UInt32(8 * $1) }
+    }
+}
+
+enum MetricRange {
+    static let heartRate = 30.0...250.0
+    static let oxygen = 70.0...100.0
+    static let temperature = 30.0...45.0
+    static let systolic = 60.0...250.0
+    static let diastolic = 30.0...180.0
+}
+
+enum WatchHistoryLogic {
+    /// Heart readings of one stored block as (minute offset, bpm).
+    /// This watch protocol stores no `heartValue`, only per-minute `ecgs` and `ppgs` arrays.
+    /// The SDK itself takes `ecgs` first and falls back to `ppgs` for the same minute.
+    static func heartReadings(heartValue: Double?, ecgs: [Double], ppgs: [Double]) -> [(minute: Int, bpm: Double)] {
+        if let heartValue, MetricRange.heartRate.contains(heartValue) {
+            return [(0, heartValue)]
+        }
+        return (0..<max(ecgs.count, ppgs.count)).compactMap { index in
+            let candidates = [ecgs, ppgs].compactMap { $0.indices.contains(index) ? $0[index] : nil }
+            guard let bpm = candidates.first(where: MetricRange.heartRate.contains) else { return nil }
+            return (index, bpm)
+        }
+    }
+
+    enum Outcome: String {
+        case complete = "Complete"
+        case partial = "Partial"
+        case timeout = "Timeout"
+        case failed = "Failed"
+    }
+
+    /// A run is complete only when every command finished and every metric has a valid record.
+    static func overall(commandErrors: [String], metricsWithRecords: Int, metricCount: Int) -> Outcome {
+        if commandErrors.isEmpty, metricsWithRecords == metricCount { return .complete }
+        if metricsWithRecords > 0 { return .partial }
+        if commandErrors.isEmpty { return .partial }
+        return commandErrors.allSatisfy { $0.contains("timeout") } ? .timeout : .failed
+    }
+
+    static func summary(_ counts: [String: Int]) -> String {
+        counts.isEmpty ? "none" : counts.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
+    }
+}

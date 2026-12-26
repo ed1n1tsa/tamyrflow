@@ -51,12 +51,16 @@ struct DashboardPage: View {
             .toolbar(.hidden, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .task {
-                await vm.performPullToRefresh(auth: auth)
                 #if TAMYRFLOW_BETA
-                await MetricHistorySyncService.shared.sync(reason: "home_task", force: false)
-                sleepSync.loadLatestStoredSleepForHome()
+                metricSync.loadCache()
                 #endif
+                await vm.performPullToRefresh(auth: auth)
                 await indicators.refresh()
+                #if TAMYRFLOW_BETA
+                sleepSync.loadLatestStoredSleepForHome()
+                await metricSync.sync(reason: "home_task", force: false)
+                await indicators.refresh()
+                #endif
             }
             .onAppear {
                 Task { await indicators.refresh() }
@@ -68,11 +72,15 @@ struct DashboardPage: View {
                 // Never leave a stuck measuring HUD after Home pull.
                 vm.healthService.dismissMeasurementOverlay()
                 await vm.performPullToRefresh(auth: auth)
-                #if TAMYRFLOW_BETA
-                await MetricHistorySyncService.shared.sync(reason: "home_pull", force: true)
-                sleepSync.loadLatestStoredSleepForHome()
-                #endif
                 await indicators.refresh()
+                #if TAMYRFLOW_BETA
+                sleepSync.loadLatestStoredSleepForHome()
+                // The watch answers slowly, so it does not hold the pull indicator.
+                Task {
+                    await metricSync.sync(reason: "home_pull", force: true)
+                    await indicators.refresh()
+                }
+                #endif
             }
             .id(language.code)
             .navigationDestination(isPresented: $showMyWatch) {
@@ -636,9 +644,21 @@ struct DashboardPage: View {
         indicators.cards.first(where: { $0.kind == kind })
     }
 
+    #if TAMYRFLOW_BETA
+    /// The newest record by measurement time, whether it came from the watch or from the account.
+    private func newestSample(_ kind: IndicatorKind) -> (value: Double, secondary: Double?, recordedAt: Date)? {
+        let local = metricSync.latest[kind.metricKey]
+        if let card = card(for: kind), let value = card.lastValue, let date = card.lastRecordedAt,
+           date > (local?.recordedAt ?? .distantPast) {
+            return (value, card.lastSecondary, date)
+        }
+        return local.map { ($0.value, $0.secondary, $0.recordedAt) }
+    }
+    #endif
+
     private var pulseValue: Int? {
         #if TAMYRFLOW_BETA
-        if let sample = metricSync.latest["heart_rate"], (30...250).contains(sample.value) {
+        if let sample = newestSample(.heartRate), (30...250).contains(sample.value) {
             return Int(sample.value.rounded())
         }
         #endif
@@ -660,7 +680,7 @@ struct DashboardPage: View {
     private var pulseStatLine: String {
         if pulseValue != nil {
             #if TAMYRFLOW_BETA
-            if let sample = metricSync.latest["heart_rate"] {
+            if let sample = newestSample(.heartRate) {
                 return "\(L10n.Home.bpm) · \(PulseFormatters.relativeDateTime(sample.recordedAt))"
             }
             #endif
@@ -674,7 +694,7 @@ struct DashboardPage: View {
 
     private var oxygenText: String {
         #if TAMYRFLOW_BETA
-        if let sample = metricSync.latest["spo2"], sample.value > 0 {
+        if let sample = newestSample(.spo2), sample.value > 0 {
             return "\(Int(sample.value.rounded()))%"
         }
         #endif
@@ -687,7 +707,7 @@ struct DashboardPage: View {
 
     private var pressureText: String {
         #if TAMYRFLOW_BETA
-        if let sample = metricSync.latest["blood_pressure"],
+        if let sample = newestSample(.bloodPressure),
            sample.value > 0, let dia = sample.secondary, dia > 0 {
             return "\(Int(sample.value.rounded()))/\(Int(dia.rounded()))"
         }
@@ -707,7 +727,7 @@ struct DashboardPage: View {
 
     private var temperatureText: String {
         #if TAMYRFLOW_BETA
-        if let sample = metricSync.latest["temperature"], sample.value > 30 {
+        if let sample = newestSample(.temperature), sample.value > 30 {
             return String(format: "%.1f °C", sample.value)
         }
         #endif
@@ -725,14 +745,7 @@ struct DashboardPage: View {
 
     private func statSubtitle(for kind: IndicatorKind, unit: String) -> String {
         #if TAMYRFLOW_BETA
-        let metric: String
-        switch kind {
-        case .spo2: metric = "spo2"
-        case .temperature: metric = "temperature"
-        case .bloodPressure: metric = "blood_pressure"
-        default: metric = kind.metricKey
-        }
-        if let sample = metricSync.latest[metric] {
+        if let sample = newestSample(kind) {
             let time = PulseFormatters.relativeDateTime(sample.recordedAt)
             return unit.isEmpty ? time : "\(unit) · \(time)"
         }

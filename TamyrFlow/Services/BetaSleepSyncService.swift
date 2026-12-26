@@ -152,8 +152,8 @@ final class BetaSleepSyncService: ObservableObject {
 
     func synchronize() async {
         guard !isSyncing else { return }
-        if MetricHistorySyncService.shared.isReading {
-            finish(status: .refused, detail: "metric_read", error: "metric_history_active", startedAt: Date(), segments: 0)
+        guard WatchBleGate.acquire(.sleepSync) else {
+            finish(status: .refused, detail: "busy", error: "watch_busy", startedAt: Date(), segments: 0)
             return
         }
         isSyncing = true
@@ -167,6 +167,7 @@ final class BetaSleepSyncService: ObservableObject {
             timeoutTask?.cancel()
             timeoutTask = nil
             TFEndControlledAccurateSleepParse()
+            WatchBleGate.release(.sleepSync, cooldown: status == .timeout ? 10 : 0)
             isSyncing = false
         }
 

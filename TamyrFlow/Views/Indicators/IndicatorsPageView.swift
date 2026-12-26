@@ -76,11 +76,12 @@ struct IndicatorsPageView: View {
         }
         .id(language.code)
         .task {
-            #if TAMYRFLOW_BETA
-            await MetricHistorySyncService.shared.sync(reason: "indicators_task", force: false)
-            sleepSync.loadSelectedDateFromDatabase()
-            #endif
             await service.refresh()
+            #if TAMYRFLOW_BETA
+            sleepSync.loadSelectedDateFromDatabase()
+            await MetricHistorySyncService.shared.sync(reason: "indicators_task", force: false)
+            await service.refresh()
+            #endif
         }
         .onChange(of: isActive) { _, active in
             guard active else { return }
@@ -93,10 +94,14 @@ struct IndicatorsPageView: View {
             }
         }
         .refreshable {
-            #if TAMYRFLOW_BETA
-            await MetricHistorySyncService.shared.sync(reason: "indicators_pull", force: true)
-            #endif
             await service.refresh()
+            #if TAMYRFLOW_BETA
+            // The watch answers slowly, so it does not hold the pull indicator.
+            Task {
+                await MetricHistorySyncService.shared.sync(reason: "indicators_pull", force: true)
+                await service.refresh()
+            }
+            #endif
         }
         .sheet(isPresented: $showCalendar) {
             NavigationStack {

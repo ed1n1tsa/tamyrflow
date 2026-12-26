@@ -81,4 +81,8 @@ struct IndicatorCardModel: Identifiable, Equatable {
     /// Percent change of recent half vs earlier half. Nil if not enough data.
     let trendPercent: Double?
     let series: [IndicatorDayPoint]
+    /// Newest single record of the period. `primaryValue` can be a daily average.
+    var lastValue: Double? = nil
+    var lastSecondary: Double? = nil
+    var lastRecordedAt: Date? = nil
 }

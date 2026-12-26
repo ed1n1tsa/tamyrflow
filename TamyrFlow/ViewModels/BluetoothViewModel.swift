@@ -152,6 +152,9 @@ final class BluetoothViewModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 250_000_000)
 
         guard bleService.connectionStatus == .verified, healthService.isConnected else { return }
+        #if TAMYRFLOW_BETA
+        guard !WatchBleGate.isAllDataRunning else { return }
+        #endif
 
         healthService.syncTime()
         await bleService.readBatteryAsync()
@@ -223,6 +226,12 @@ final class BluetoothViewModel: ObservableObject {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     continue
                 }
+                #if TAMYRFLOW_BETA
+                if WatchBleGate.isAllDataRunning {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
+                }
+                #endif
                 let totals = await self.healthService.fetchRealtimeStepTotals()
                 if let auth = self.authService, auth.session != nil {
                     await WatchMetricsBridge.persistBandDayTotals(

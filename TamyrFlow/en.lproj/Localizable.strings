@@ -955,5 +955,10 @@ Open the email and enter the code below.";
 "beta_test_ble_report_sub" = "Connection state without addresses, passwords, or personal data";
 
 "beta_test_metric_report_note" = "Metric sync status is included in the Bluetooth report without values.";
-"beta_test_history_check" = "Read saved history from the watch";
-"beta_test_history_check_sub" = "Checks oxygen and temperature history once. Sensors are not started. Values are not included in the report.";
+"beta_full_sync" = "Check full watch sync";
+"beta_full_sync_sub" = "Reads the whole daily history once: sleep, pulse and temperature. Can take up to 5 minutes. Sensors are not started. Keep the watch nearby.";
+"beta_full_sync_running" = "Reading, stage";
+"beta_full_sync_complete" = "Finished: data received for every metric";
+"beta_full_sync_partial" = "Finished partially. Share the Bluetooth report";
+"beta_full_sync_timeout" = "The watch stopped answering. Share the Bluetooth report";
+"beta_full_sync_failed" = "Not completed. Share the Bluetooth report";

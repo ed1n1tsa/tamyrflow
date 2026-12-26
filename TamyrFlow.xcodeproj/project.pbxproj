@@ -39,6 +39,7 @@
 		FAE2A1612F6EE0000085824D /* JL_BLEKit_NoDup.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FAE2A1602F6EE0000085824D /* JL_BLEKit_NoDup.a */; };
 		FAE2A3002F8000010085824D /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = FAE2A3012F8000010085824D /* Supabase */; };
 		FAE2B0102F9000010085824D /* WatchLinkLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE2B0112F9000010085824D /* WatchLinkLogic.swift */; };
+		FAE2B0142F9000010085824D /* WatchHistoryLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE2B0152F9000010085824D /* WatchHistoryLogic.swift */; };
 		FAE2B0122F9000010085824D /* WatchPairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE2B0132F9000010085824D /* WatchPairingStore.swift */; };
 /* End PBXBuildFile section */
 
@@ -107,6 +108,7 @@
 		FAE2A1602F6EE0000085824D /* JL_BLEKit_NoDup.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = JL_BLEKit_NoDup.a; sourceTree = "<group>"; };
 		FAE2B0012F9000010085824D /* TamyrFlowTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TamyrFlowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FAE2B0112F9000010085824D /* WatchLinkLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchLinkLogic.swift; path = TamyrFlow/Services/WatchLinkLogic.swift; sourceTree = SOURCE_ROOT; };
+		FAE2B0152F9000010085824D /* WatchHistoryLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchHistoryLogic.swift; path = TamyrFlow/Services/WatchHistoryLogic.swift; sourceTree = SOURCE_ROOT; };
 		FAE2B0132F9000010085824D /* WatchPairingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchPairingStore.swift; path = TamyrFlow/Services/WatchPairingStore.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -165,6 +167,7 @@
 				FAE29F732F6E713D0085824D /* TamyrFlow */,
 				FAE2B0022F9000010085824D /* TamyrFlowTests */,
 				FAE2B0112F9000010085824D /* WatchLinkLogic.swift */,
+				FAE2B0152F9000010085824D /* WatchHistoryLogic.swift */,
 				FAE2B0132F9000010085824D /* WatchPairingStore.swift */,
 				FAE29F722F6E713D0085824D /* Products */,
 			);
@@ -415,6 +418,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FAE2B0102F9000010085824D /* WatchLinkLogic.swift in Sources */,
+				FAE2B0142F9000010085824D /* WatchHistoryLogic.swift in Sources */,
 				FAE2B0122F9000010085824D /* WatchPairingStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -837,7 +841,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/TamyrFlow.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (

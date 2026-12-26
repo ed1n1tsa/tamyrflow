@@ -76,6 +76,13 @@ final class IndicatorsService: ObservableObject {
             let recorded_at: String
         }
 
+        // The server caps the number of rows. Newest first keeps the cap from cutting off fresh records.
+        #if TAMYRFLOW_BETA
+        let oldestFirst = false
+        #else
+        let oldestFirst = true
+        #endif
+
         do {
             let response: PostgrestResponse<[Row]> = try await auth.client
                 .from("measurements")
@@ -83,10 +90,11 @@ final class IndicatorsService: ObservableObject {
                 .eq("user_id", value: uid.uuidString)
                 .gte("recorded_at", value: iso.string(from: start))
                 .lt("recorded_at", value: iso.string(from: endExclusive))
-                .order("recorded_at", ascending: true)
+                .order("recorded_at", ascending: oldestFirst)
                 .execute()
 
-            let parsed: [(metric: String, value: Double, value_secondary: Double?, recorded_at: Date)] = response.value.compactMap { row in
+            let rows = oldestFirst ? response.value : response.value.reversed()
+            let parsed: [(metric: String, value: Double, value_secondary: Double?, recorded_at: Date)] = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 return (row.metric, row.value, row.value_secondary, date)
             }
@@ -209,7 +217,10 @@ final class IndicatorsService: ObservableObject {
             primaryValue: primary,
             secondaryValue: secondary,
             trendPercent: trend,
-            series: series
+            series: series,
+            lastValue: rows.last?.value,
+            lastSecondary: rows.last?.value_secondary,
+            lastRecordedAt: rows.last?.recorded_at
         )
     }
 
@@ -226,7 +237,7 @@ final class IndicatorsService: ObservableObject {
         return ((b - a) / a) * 100.0
     }
 
-    private static func parseTimestamp(_ raw: String) -> Date? {
+    static func parseTimestamp(_ raw: String) -> Date? {
         let frac = ISO8601DateFormatter()
         frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = frac.date(from: raw) { return d }
