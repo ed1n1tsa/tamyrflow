@@ -44,6 +44,15 @@ final class AuthService: ObservableObject {
             session = try await client.auth.session
             await refreshProfile()
         } catch {
+            #if TAMYRFLOW_BETA
+            // Without internet an expired token cannot be refreshed. The stored session is still the
+            // signed-in user; the SDK deletes it when the server rejects it.
+            session = client.auth.currentSession
+            if session != nil {
+                await refreshProfile()
+                return
+            }
+            #endif
             session = nil
             profile = nil
         }
@@ -54,8 +63,12 @@ final class AuthService: ObservableObject {
             guard !Task.isCancelled else { return }
             switch change.event {
             case .initialSession, .signedIn, .tokenRefreshed, .userUpdated:
+                #if TAMYRFLOW_BETA
+                self.session = change.session ?? client.auth.currentSession
+                #else
                 self.session = change.session
-                if change.session != nil {
+                #endif
+                if self.session != nil {
                     await refreshProfile()
                 } else {
                     self.profile = nil
@@ -154,6 +167,20 @@ final class AuthService: ObservableObject {
 
     // MARK: - Profile
 
+    #if TAMYRFLOW_BETA
+    private static let profileKey = "tamyrflow.profile.saved"
+
+    private func saveProfileOnPhone(_ profile: UserProfile) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(profile), forKey: Self.profileKey)
+    }
+
+    private func profileOnPhone(_ userID: UUID) -> UserProfile? {
+        guard let data = UserDefaults.standard.data(forKey: Self.profileKey),
+              let saved = try? JSONDecoder().decode(UserProfile.self, from: data), saved.id == userID else { return nil }
+        return saved
+    }
+    #endif
+
     func refreshProfile() async {
         guard let uid = session?.user.id else {
             profile = nil
@@ -166,7 +193,17 @@ final class AuthService: ObservableObject {
                 .single()
                 .execute()
             profile = response.value
+            #if TAMYRFLOW_BETA
+            saveProfileOnPhone(response.value)
+            #endif
         } catch {
+            #if TAMYRFLOW_BETA
+            // Without the saved profile an offline start would open the profile setup.
+            if let saved = profile?.id == uid ? profile : profileOnPhone(uid) {
+                profile = saved
+                return
+            }
+            #endif
             // Columns may not be migrated yet — keep nil so setup can still prompt.
             profile = nil
             lastError = error.localizedDescription

@@ -14,6 +14,7 @@ struct IndicatorsPageView: View {
     #if TAMYRFLOW_BETA
     @State private var showSleep = false
     @ObservedObject private var sleepSync = BetaSleepSyncService.shared
+    @ObservedObject private var watchSync = WatchFullSyncService.shared
     #endif
     @State private var errorAlert: String?
     @State private var showNotifications = false
@@ -76,11 +77,16 @@ struct IndicatorsPageView: View {
         }
         .id(language.code)
         .task {
-            await service.refresh()
             #if TAMYRFLOW_BETA
             sleepSync.loadSelectedDateFromDatabase()
             #endif
+            await service.refresh()
         }
+        #if TAMYRFLOW_BETA
+        .onChange(of: watchSync.finishedAt) { _, _ in
+            Task { await service.refresh() }
+        }
+        #endif
         .onChange(of: isActive) { _, active in
             guard active else { return }
             Task { await service.refresh() }
@@ -91,7 +97,13 @@ struct IndicatorsPageView: View {
                 Task { await service.refresh() }
             }
         }
-        .refreshable { await service.refresh() }
+        .refreshable {
+            #if TAMYRFLOW_BETA
+            // The watch answers slowly, so it does not hold the pull indicator.
+            Task { await watchSync.sync(.pull) }
+            #endif
+            await service.refresh()
+        }
         .sheet(isPresented: $showCalendar) {
             NavigationStack {
                 DatePicker(
@@ -250,8 +262,7 @@ struct IndicatorsPageView: View {
     }
 
     private var formattedRange: String {
-        let localeId = LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru"
-        let locale = Locale(identifier: localeId)
+        let locale = Locale(identifier: LanguageStoreBootstrap.code)
         let start = service.rangeStart
         let end = service.rangeEnd
         let cal = Calendar.current

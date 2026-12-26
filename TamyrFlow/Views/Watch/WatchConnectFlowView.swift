@@ -13,8 +13,7 @@ struct WatchConnectFlowView: View {
     @State private var permissionBusy = false
 
     private var isLinked: Bool {
-        vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        vm.bleService.isWatchSessionReady
     }
 
     var body: some View {
@@ -337,11 +336,13 @@ struct WatchConnectFlowView: View {
             connectPhase = max(connectPhase, 1)
         case .connected:
             connectPhase = max(connectPhase, 2)
+            #if !TAMYRFLOW_BETA
             // Move to permissions after short beat
             Task {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if step == 3 { step = 4 }
             }
+            #endif
         case .verified:
             connectPhase = 4
             Task {
@@ -387,7 +388,12 @@ struct WatchConnectFlowView: View {
                         )
                     }
                     permissionBusy = false
-                    if isLinked || permissions.allGrantedOrUnavailable {
+                    #if TAMYRFLOW_BETA
+                    let canFinishSetup = isLinked
+                    #else
+                    let canFinishSetup = isLinked || permissions.allGrantedOrUnavailable
+                    #endif
+                    if canFinishSetup {
                         connectPhase = 4
                         step = 5
                         // Fire-and-forget battery; never block this button on SDK callback.

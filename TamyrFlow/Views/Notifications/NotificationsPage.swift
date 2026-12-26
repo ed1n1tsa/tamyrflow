@@ -37,13 +37,12 @@ struct NotificationsPage: View {
         .navigationBarHidden(true)
         .id(language.code)
         .onAppear {
-            let connected = vm.bleService.connectionStatus == .connected
-                || vm.bleService.connectionStatus == .verified
+            let connected = vm.bleService.isWatchSessionReady
             let name = vm.currentDeviceName
             store.refreshContextual(
                 watchConnected: connected,
                 deviceName: (name == "-" || name.isEmpty) ? nil : name,
-                lastSyncAt: vm.healthService.lastDailySyncAt
+                lastSyncAt: vm.lastWatchSyncAt
             )
         }
     }

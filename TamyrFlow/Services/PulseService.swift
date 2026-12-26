@@ -1,3 +1,4 @@
+import Auth
 import Combine
 import Foundation
 import Supabase
@@ -40,10 +41,7 @@ final class PulseService: ObservableObject {
     }
 
     var isWatchConnected: Bool {
-        switch ble.connectionStatus {
-        case .connected, .verified: return true
-        default: return false
-        }
+        ble.isWatchSessionReady
     }
 
     var lastMeasurement: PulseMeasurement? {
@@ -99,11 +97,20 @@ final class PulseService: ObservableObject {
 
         do {
             if watchOK {
+                #if TAMYRFLOW_BETA
+                // The watch sync is the only writer of watch pulse. Averaged blocks written here
+                // would stand next to its per-minute records as near-duplicates.
+                await WatchFullSyncService.shared.sync(.pull)
+                let added = MetricHistorySyncService.shared.uploaded["heart_rate"] ?? 0
+                inserted += added
+                parts.append("deviceInsert: \(added)")
+                #else
                 let result = await health.syncAndFetchHeartSamples(dayCount: 7)
                 parts.append(result.debug)
                 let before = inserted
                 inserted += await persistSamples(result.samples, source: .device, deviceLabel: "Tamyr Watch")
                 parts.append("deviceInsert: \(inserted - before)")
+                #endif
             } else {
                 parts.append("watch: off")
             }
@@ -180,6 +187,14 @@ final class PulseService: ObservableObject {
 
             await loadFromSupabase()
             rebuildDerived()
+            #if TAMYRFLOW_BETA
+            MetricHistorySyncService.shared.noteManualSample(
+                metric: "heart_rate",
+                value: sample.bpm,
+                secondary: nil,
+                recordedAt: sample.date
+            )
+            #endif
             lastSyncDebug = parts.joined(separator: " · ")
             print("[PulseSync] \(lastSyncDebug)")
 
@@ -248,6 +263,23 @@ final class PulseService: ObservableObject {
         }
 
         do {
+            #if TAMYRFLOW_BETA
+            let newestFirst: [Row] = try await PagedQuery.rows { first, last in
+                let response: PostgrestResponse<[Row]> = try await auth.client
+                    .from("measurements")
+                    .select("id,value,recorded_at,source")
+                    .eq("user_id", value: uid.uuidString)
+                    .eq("metric", value: "heart_rate")
+                    .gte("recorded_at", value: iso.string(from: fetchStart))
+                    .lt("recorded_at", value: iso.string(from: endExclusive))
+                    .order("recorded_at", ascending: false)
+                    .order("id", ascending: false)
+                    .range(from: first, to: last)
+                    .execute()
+                return response.value
+            }
+            let rows = Array(newestFirst.reversed())
+            #else
             let response: PostgrestResponse<[Row]> = try await auth.client
                 .from("measurements")
                 .select("id,value,recorded_at,source")
@@ -257,8 +289,10 @@ final class PulseService: ObservableObject {
                 .lt("recorded_at", value: iso.string(from: endExclusive))
                 .order("recorded_at", ascending: true)
                 .execute()
+            let rows = response.value
+            #endif
 
-            measurements = response.value.compactMap { row in
+            measurements = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 let source = PulseSource(rawValue: row.source) ?? .manual
                 return PulseMeasurement(
@@ -271,6 +305,10 @@ final class PulseService: ObservableObject {
                 )
             }
         } catch {
+            #if TAMYRFLOW_BETA
+            // Keep what is already shown when the network is lost.
+            if RequestCancellation.isCancellation(error) || !measurements.isEmpty { return }
+            #endif
             lastError = error.localizedDescription
             measurements = []
         }

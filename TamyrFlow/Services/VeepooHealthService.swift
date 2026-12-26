@@ -92,7 +92,11 @@ final class VeepooHealthService: ObservableObject {
     var isConnected: Bool {
         guard bleService.isSDKConfigured else { return false }
         guard let central = VPBleCentralManage.sharedBleManager() else { return false }
+        #if TAMYRFLOW_BETA
+        return central.isConnected && bleService.isWatchSessionReady
+        #else
         return central.isConnected
+        #endif
     }
 
     var supportsECG: Bool {
@@ -186,6 +190,10 @@ final class VeepooHealthService: ObservableObject {
         if exclusiveMeasureDepth == 1 {
             isExclusiveMeasuring = true
             print("[Measure] exclusive BEGIN — AutoHR off, wait for idle")
+            #if TAMYRFLOW_BETA
+            // An automatic sync usually ends within seconds. New ones do not start while measuring.
+            await WatchBleGate.waitUntilFree(limit: 8)
+            #endif
             setAutoHR(false)
             forceIdleForPulseIfNeeded()
             await waitUntilOperationIdle(timeoutSeconds: 4)
@@ -1473,6 +1481,12 @@ final class VeepooHealthService: ObservableObject {
             lastError = L10n.Err.opBusy
             return false
         }
+        #if TAMYRFLOW_BETA
+        if WatchBleGate.isBusy {
+            lastError = L10n.Err.dailyBusy
+            return false
+        }
+        #endif
         operation = op
         lastError = nil
         return true

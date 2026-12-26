@@ -267,3 +267,159 @@
 - Как избежать повторения: перед swizzle сверять `method_getTypeEncoding` с сигнатурой stub. Имя `sleepTimes:` не означает объектный аргумент.
 - Статус проверки: crash log получен от клиента. Исправление на часах с записями сна ещё не проверялось. `xcodebuild` недоступен.
 - Коммит или PR: PR #26
+
+## 2026-12-23 — Beta показывала часы подключёнными до verified и не помнила устройство
+
+- Дата: 2026-12-23
+- Название: inconsistent watch connection status and no saved pairing
+- Файл и место: `BleService`, `DashboardPage`, `BluetoothViewModel`, `VeepooHealthService`, `MyWatchPage`
+- Текст ошибки: отдельного текста компиляции нет. После перезапуска приложение не восстанавливало ET488 без ручного поиска. Часть экранов считала часы подключёнными уже при статусе `connected`, до проверки пароля.
+- Причина: состояние соединения жило только в памяти. Сохранённой привязки по `CBPeripheral.identifier` не было. Экраны использовали разные правила `connected` / `verified`.
+- Исправление: в Beta добавлены `WatchPairingStore`, единый `linkPhase` и ограниченное восстановление через существующий SDK. «Подключено» показывается только после verified. Release не менялся. Версия Beta: `1.1.1` (12).
+- Как избежать повторения: не использовать имя ET488 или случайный UUID как ключ автоподключения. Не показывать «Подключено» до verified. Не создавать второй `CBCentralManager`.
+- Статус проверки: код добавлен. Сборка, unit-тесты и проверка на физическом iPhone агентом не выполнялись. `xcodebuild` недоступен.
+- Коммит или PR: ветка `cursor/ble-persistent-link-5c00`
+
+## 2026-12-23 — Beta restore мог вернуть забытые часы и остановить повторы
+
+- Дата: 2026-12-23
+- Название: stale verify, exhausted restore attempts, auth loop
+- Файл и место: `TamyrFlow/Services/BleService.swift`
+- Текст ошибки: отдельного текста компиляции нет. После Forget или выхода поздний `verified` мог снова сохранить часы. Новый запуск восстановления не сбрасывал счётчик попыток. После лимита ошибок пароля разрыв снова запускал восстановление. Ручное «Отключить» не сохранялось после перезапуска.
+- Причина: callback verified не проверял текущего пользователя и сохранённый peripheral. Пауза ручного отключения жила только в памяти. Ошибка пароля считалась из двух callback.
+- Исправление: verified принимается только для текущего пользователя и сохранённого UUID либо явного ручного подключения. Пауза пишется в запись привязки. Новый restore сбрасывает попытки. После лимита пароля восстановление не стартует.
+- Как избежать повторения: не принимать `verified` без проверки пользователя и peripheral UUID. Не путать `VPDeviceConnectState` с `DeviceConnectState`: в callback менеджера `3` — успех пароля, `4` — ошибка пароля.
+- Статус проверки: замечания ревью сверены с `VPPublicDefine.h`. Сборка и проверка на iPhone не выполнялись. `xcodebuild` недоступен.
+- Коммит или PR: PR #27
+
+## 2026-12-23 — Beta: `session.user` без import Auth
+
+- Дата: 2026-12-23
+- Название: Property `user` / `id` is not available due to missing import of defining module `Auth`
+- Файл и место: `TamyrFlow/ContentView.swift`, обращения `auth.session?.user.id`
+- Текст ошибки: `Property 'id' is not available due to missing import of defining module 'Auth'`. `Property 'user' is not available due to missing import of defining module 'Auth'`. Пользователь сообщил 10 таких ошибок при сборке Beta 1.1.1 (12) в Xcode.
+- Причина: `Session.user` и `User.id` объявлены в модуле `Auth`. `ContentView` читает их, чтобы привязать часы к текущему пользователю, но импортировал только `SwiftUI`. В проекте экраны, которые читают `auth.session?.user`, уже импортируют `Auth`, например `ProfilePage`.
+- Исправление: в `ContentView.swift` добавлен `import Auth`. Логика авторизации, автоподключения и привязки не менялась. Версия Beta остаётся `1.1.1` (12).
+- Как избежать повторения: если файл обращается к `session.user`, `user.id` или `user.email`, добавить `import Auth`. Одного `import Supabase` в другом файле недостаточно: свойства видны только там, где импортирован модуль, который их объявляет.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. Повторная компиляция агентом не выполнялась. `xcodebuild` недоступен.
+- Коммит или PR: PR #27, ветка `cursor/ble-persistent-link-5c00`
+
+## 2026-12-26 — Полная синхронизация показывала Partial при завершённом AllData
+
+- Дата: 2026-12-26
+- Название: skipped experiment reported as timeout
+- Файл и место: `MetricHistorySyncService.performSync`, Beta 1.1.1 (15)
+- Текст ошибки: `status=Partial`, `error=none`, все этапы AllData `Complete`.
+- Причина: `Timeout` и `Skipped` ручного хранилища оба превращались в `<показатель>_timeout` и понижали общий статус.
+- Исправление: Beta 1.1.1 (16) выносит ручное хранилище в `ManualStoreCheckService`. Статус зависит только от AllData и наличия записей.
+- Как избежать повторения: не включать результат эксперимента в статус основной операции.
+- Статус проверки: правило покрыто unit-тестом. На ET488 не проверено.
+- Коммит или PR: PR #27
+
+## 2026-12-26 — Запуск без интернета выходил из аккаунта и стирал привязку часов
+
+- Дата: 2026-12-26
+- Название: offline start drops session and pairing
+- Файл и место: `AuthService.bootstrap`, `ContentView`, `BleService.handleSignedOut`
+- Текст ошибки: пользователь не сообщал. Найдено по коду.
+- Причина: при истёкшем токене `client.auth.session` без сети выбрасывает ошибку. `bootstrap` ставил `session = nil`, а `ContentView` считал это выходом и вызывал `handleSignedOut`, который удаляет привязку. Без профиля открывался мастер настройки.
+- Исправление: в Beta используется `client.auth.currentSession` и сохранённый на телефоне профиль. Release не менялся, ошибка в нём осталась.
+- Как избежать повторения: отличать отсутствие сети от выхода из аккаунта.
+- Статус проверки: на устройстве не проверено.
+- Коммит или PR: PR #27
+
+## 2026-12-26 — Новые измерения ET488 не появлялись, callback считался успехом
+
+- Дата: 2026-12-26
+- Название: empty callbacks reported as a successful read
+- Файл и место: `TamyrFlow/Services/MetricHistorySyncService.swift`
+- Текст ошибки: отчёт Beta 1.1.1 (14): `heart_rate` callback=yes и 0 записей, `spo2` и `blood_pressure` по 99 записей до и после. На экране данные от 24 декабря.
+- Причина: (1) callback `nil` ручного хранилища приходит и по таймауту; (2) SDK `2.2.69.15` разбирает из этого хранилища только давление, остальные типы молча пропускает; (3) команда кислорода для этого протокола вызывает callback без обращения к часам; (4) пульс искали в `heartValue`, а он лежит в `ppgs`/`ecgs`; (5) таблицы SDK обновляет только AllData, а он с 24 декабря не запускался.
+- Исправление: Beta 1.1.1 (15) запрашивает четыре типа ручного хранилища и разбирает `sourceData` сама, различает `Empty` и `Timeout`, считает новые записи отдельно от известных, читает `ppgs`/`ecgs`. Добавлена ручная проверка AllData.
+- Как избежать повторения: не считать callback подтверждением чтения. Проверять по дизассемблеру, что метод отправляет команду. Сравнивать записи до и после.
+- Статус проверки: `ManualStoreParser` и подсчёты покрыты unit-тестами на синтетических пакетах. Ответ настоящего ET488 ещё не проверен.
+- Коммит или PR: PR #27
+
+## 2026-12-26 — `goal_progress_unique_period`
+
+- Дата: 2026-12-26
+- Название: duplicate key value violates unique constraint "goal_progress_unique_period"
+- Файл и место: `GoalsService`, `WatchMetricsBridge`, `ActivityService`
+- Текст ошибки: `duplicate key value violates unique constraint "goal_progress_unique_period"`
+- Причина: ограничение — UNIQUE (`goal_id`, `period_start`). `GoalsPageView` и `ProfilePage` смонтированы одновременно и держат по своему `GoalsService`, ещё одна запись идёт из опроса шагов. Все делали SELECT, затем INSERT. В начале нового периода строки ещё нет, и второй INSERT падал.
+- Исправление: единственный писатель `GoalProgressStore`: INSERT ... ON CONFLICT (goal_id, period_start) DO NOTHING, затем условный UPDATE. Значение с часов только растёт, сравнение выполняет база. Ручное добавление применяется, если значение не изменилось с момента чтения. Миграция не нужна, ограничение и RLS не менялись.
+- Как избежать повторения: не писать в `goal_progress` мимо `GoalProgressStore`.
+- Статус проверки: на локальном PostgreSQL 16 с миграциями проекта старый порядок дал ту же ошибку, новый прошёл 30 параллельных записей с включённым RLS. На production не проверялось.
+- Коммит или PR: PR #27
+
+## 2026-12-26 — Синхронизация показателей 84,8 с
+
+- Дата: 2026-12-26
+- Название: one request per saved record
+- Файл и место: `MetricHistorySyncService.persist`
+- Текст ошибки: `durationMs=84792`
+- Причина: для каждой из 198 записей выполнялся отдельный последовательный запрос в Supabase. Лимит 40 ограничивал только вставки, не проверки. Длительность шагов в Beta 14 не измерялась, поэтому доля сети в 84,8 с выведена из кода.
+- Исправление: один запрос на показатель и одна вставка. В отчёте есть длительность каждого шага. Экран показывает сохранённые значения до подключения и не ждёт часы.
+- Как избежать повторения: не выполнять сетевой запрос внутри цикла по записям.
+- Статус проверки: на устройстве не измерено.
+- Коммит или PR: PR #27
+
+## 2026-12-24 — Ручные пульс и температура с ET488 не появлялись после обновления
+
+- Дата: 2026-12-24
+- Название: watch manual heart rate and temperature missing after refresh
+- Файл и место: `TamyrFlow/Services/MetricHistorySyncService.swift`, `TamyrFlow/Support/TFAccurateSleepCrashGuard.m`
+- Текст ошибки: пользователь проверил Beta 1.1.1 (13) на iPhone с ET488. Автоподключение, свайп, шаги, кислород 99%, давление 117/84 и отдельный экран сна работали. Пульс и температура, измеренные непосредственно на часах, после обновления приложения не отображались. На главном экране не было карточки сна.
+- Причина: синхронизация читала только локальную базу SDK. Эта база не наполняется, пока crash guard отбрасывает дневные обработчики, а AllData при подключении не запускается. `veepooSDK_readBasicDataWithDayNumber` на назначенном `VPPeripheralManage` — пустая заглушка базового класса. Ручное хранилище часов этой командой не читалось.
+- Исправление: Beta 1.1.1 (14) читает ручной пульс и давление командой `readManualTestDataWithTimestamp`. Кислород и температура запрашиваются отдельными командами `VPPeripheralManage` только внутри контролируемой проверки и после её успеха. Обработчики открываются лишь на время чтения, после сверки сигнатуры с одним объектным аргументом. AllData, новые измерения и глобальное отключение guard не используются. На главный экран добавлена карточка последнего сохранённого сна без запуска синхронизации сна.
+- Как избежать повторения: не считать вызов day-команды на `VPPeripheralManage` чтением с часов. Не открывать температурный обработчик без проверки сигнатуры. Не класть медицинские значения в диагностический отчёт.
+- Статус проверки: причина установлена по заголовкам, бинарнику SDK и отчёту пользователя. Проверка чтения на физическом ET488 ещё не выполнена. Локальный `xcodebuild` и `swiftc` в среде агента недоступны. Сборка проверяется CI на macOS.
+- Коммит или PR: PR #27
+
+## 2026-12-24 — MetricHistorySyncService: нет import Combine
+
+- Дата: 2026-12-24
+- Название: Static subscript `subscript(_enclosingInstance:wrapped:storage:)` is not available due to missing import of defining module `Combine`
+- Файл и место: `TamyrFlow/Services/MetricHistorySyncService.swift`, свойства `@Published`
+- Текст ошибки: пользователь сообщил 36 ошибок при сборке Beta 1.1.1 (13) после коммита `5000fe4`. Видимая ошибка: `Static subscript 'subscript(_enclosingInstance:wrapped:storage:)' is not available due to missing import of defining module 'Combine'`.
+- Причина: новый сервис объявляет `ObservableObject` и `@Published`, но импортировал `Foundation`, `Auth`, `Supabase` и `VeepooBleSDK` без `Combine`. `@Published` объявлен в Combine. `swiftc -frontend -parse` эту ошибку не видит.
+- Исправление: в `MetricHistorySyncService.swift` добавлен `import Combine`. В `IndicatorsService.swift`, `PulseService.swift` и `VitalMetricService.swift` добавлен `import Auth`, потому что они читают `session.user` при `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY`. Версия Beta остаётся `1.1.1` (13).
+- Как избежать повторения: файл с `@Published` должен импортировать `Combine`. Не считать успешный `-parse` доказательством компиляции. Сборку Beta проверять через `xcodebuild` или CI.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. Локальный `xcodebuild` в среде агента недоступен. Добавлена CI-сборка `TamyrFlow-Beta` на macOS.
+- Коммит или PR: PR #27
+
+## 2026-12-24 — Copy Localizable.strings: нет `;` в конце записи
+
+- Дата: 2026-12-24
+- Название: Couldn't parse property list because the input data was in an invalid format
+- Файл и место: `TamyrFlow/en.lproj/Localizable.strings` строка 956, `TamyrFlow/ru.lproj/Localizable.strings` строка 952, `TamyrFlow/kk.lproj/Localizable.strings` строка 952
+- Текст ошибки: `Copy Localizable.strings` / `detected encoding of input file as Unicode (UTF-8)` / `validation failed: Couldn't parse property list because the input data was in an invalid format`. Пользователь сообщил 3 одинаковые ошибки при сборке Beta 1.1.1 (13) в Xcode после коммита `6ea1439`.
+- Причина: в коммите `6ea1439` в конец каждого `Localizable.strings` добавлена запись `beta_test_metric_report_note` без завершающей `;`. Кодировка UTF-8 была верной, сломан был синтаксис property list.
+- Исправление: в трёх файлах после значения добавлена `;`. Переводы не удалялись. Версия Beta остаётся `1.1.1` (13).
+- Как избежать повторения: перед commit проверять все `Localizable.strings` через `plutil -lint` или `python3 Scripts/lint_localizable_strings.py`. Та же проверка запускается в CI.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. После исправления все три файла прошли `python3 Scripts/lint_localizable_strings.py`. `plutil` в среде агента недоступен. Повторная сборка Xcode не выполнялась.
+- Коммит или PR: PR #27
+
+## 2026-12-24 — Показатели: свайп показывает «отменено» и очищает карточки
+
+- Дата: 2026-12-24
+- Название: pull-to-refresh shows cancelled and clears indicator cards
+- Файл и место: `TamyrFlow/Services/IndicatorsService.swift`, `TamyrFlow/Views/Indicators/IndicatorsPageView.swift`
+- Текст ошибки: системное окно «Ошибка» / «отменено» при каждом обновлении свайпом на экране «Показатели».
+- Причина: `.refreshable`, `.task` и повторный `onChange` запускали параллельные запросы `measurements`. SwiftUI отменял предыдущий запрос. `URLError.cancelled` (`-999`) или `CancellationError` попадали в `lastError`, а экран показывал `localizedDescription`. В русской локали это «отменено». Catch ещё и заменял карточки пустыми.
+- Исправление: в Beta одновременные обновления ждут один запрос. Штатная отмена не пишется в `lastError` и не очищает уже показанные данные. Настоящая ошибка сети по-прежнему показывается, карточки при ней сохраняются.
+- Как избежать повторения: не считать отмену задачи ошибкой пользователя. Не запускать второй такой же запрос, пока первый не закончен. Не очищать экран из-за отмены.
+- Статус проверки: причина установлена по коду. Сборка Xcode и проверка свайпа на iPhone агентом не выполнялись. Синтаксис изменённых Swift-файлов разобран `swiftc -frontend -parse`.
+- Коммит или PR: PR #27
+
+## 2026-12-23 — WatchConnectFlowView: `#if` разорвал незакрытый `if`
+
+- Дата: 2026-12-23
+- Название: Expected `}` / Expected declaration / Extraneous `}` at top level
+- Файл и место: `TamyrFlow/Views/Watch/WatchConnectFlowView.swift`, кнопка продолжения на шаге разрешений
+- Текст ошибки: `Expected '}' at end of brace statement` (дважды), `Expected declaration`, `Extraneous '}' at top level`. Пользователь сообщил эти 4 ошибки при сборке Beta 1.1.1 (12) в Xcode.
+- Причина: условие `if` было разрезано между `#if TAMYRFLOW_BETA` и `#else`, а закрывающая `}` осталась после `#endif`. Swift разбирает обе ветки `#if`, поэтому видит две открывающие `{` и одну закрывающую `}`.
+- Исправление: каждая ветка задаёт полное `let canFinishSetup`, затем один общий `if canFinishSetup`. Поведение Beta и Release не менялось: Beta по-прежнему требует `isLinked`, Release сохраняет прежнее условие. Версия Beta остаётся `1.1.1` (12).
+- Как избежать повторения: не оставлять незакрытую скобку внутри `#if` или `#else`. Перед commit разбирать изменённые Swift-файлы через `swiftc -frontend -parse` для нужных флагов компиляции.
+- Статус проверки: ошибку сообщил пользователь после сборки в Xcode. После исправления файл и остальные изменённые Swift-файлы разобраны `swiftc -frontend -parse` без ошибок для конфигураций без флагов, `DEBUG`, `TAMYRFLOW_BETA` и `DEBUG TAMYRFLOW_OBJC`. Полная сборка `xcodebuild` не выполнялась.
+- Коммит или PR: PR #27, ветка `cursor/ble-persistent-link-5c00`

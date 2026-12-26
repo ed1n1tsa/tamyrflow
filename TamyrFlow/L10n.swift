@@ -27,6 +27,10 @@ enum L10n {
         static var sleep: String { tr("home_sleep") }
         static var sleepToday: String { tr("home_sleep_today") }
         static var sleepDurationFormat: String { tr("home_sleep_duration_format") }
+        static var syncRunning: String { tr("home_sync_running") }
+        static var syncPartialFormat: String { tr("home_sync_partial_format") }
+        static var syncFailedFormat: String { tr("home_sync_failed_format") }
+        static var sleepSyncWatch: String { tr("home_sleep_sync_watch") }
         static var activity: String { tr("home_activity") }
         static var periodDay: String { tr("home_period_day") }
         static var periodWeek: String { tr("home_period_week") }
@@ -423,6 +427,21 @@ enum L10n {
         static var section: String { tr("beta_test_section") }
         static var share: String { tr("beta_test_share") }
         static var shareSub: String { tr("beta_test_share_sub") }
+        static var bleReport: String { tr("beta_test_ble_report") }
+        static var bleReportSub: String { tr("beta_test_ble_report_sub") }
+        static var fullSync: String { tr("beta_full_sync") }
+        static var fullSyncSub: String { tr("beta_full_sync_sub") }
+        static var fullSyncRunning: String { tr("beta_full_sync_running") }
+        static var fullSyncComplete: String { tr("beta_full_sync_complete") }
+        static var fullSyncPartial: String { tr("beta_full_sync_partial") }
+        static var fullSyncTimeout: String { tr("beta_full_sync_timeout") }
+        static var fullSyncFailed: String { tr("beta_full_sync_failed") }
+        static var autoSync: String { tr("beta_auto_sync") }
+        static var autoSyncSub: String { tr("beta_auto_sync_sub") }
+        static var autoSyncPaused: String { tr("beta_auto_sync_paused") }
+        static var manualStore: String { tr("beta_manual_store") }
+        static var manualStoreSub: String { tr("beta_manual_store_sub") }
+        static var manualStoreFoundFormat: String { tr("beta_manual_store_found_format") }
     }
     #endif
 
@@ -585,6 +604,18 @@ enum L10n {
         static var sleepSub: String { tr("hub_sleep_sub") }
         static var vitals: String { tr("hub_vitals") }
         static var vitalsSub: String { tr("hub_vitals_sub") }
+    }
+
+    enum Link {
+        static var bluetoothOff: String { tr("link_bluetooth_off") }
+        static var unbound: String { tr("link_unbound") }
+        static var searching: String { tr("link_searching") }
+        static var connecting: String { tr("link_connecting") }
+        static var authorizing: String { tr("link_authorizing") }
+        static var connected: String { tr("link_connected") }
+        static var recovering: String { tr("link_recovering") }
+        static var userDisconnected: String { tr("link_user_disconnected") }
+        static var failed: String { tr("link_failed") }
     }
 
     enum Conn {
@@ -760,6 +791,13 @@ enum L10n {
         static var screenTitle: String { tr("watch_screen_title") }
         static var connect: String { tr("watch_connect") }
         static var disconnect: String { tr("watch_disconnect") }
+        static var forget: String { tr("watch_forget") }
+        static var forgetConfirm: String { tr("watch_forget_confirm") }
+        static var forgetConfirmBody: String { tr("watch_forget_confirm_body") }
+        static var forgetAction: String { tr("watch_forget_action") }
+        static var cancel: String { tr("watch_cancel") }
+        static var autoConnect: String { tr("watch_auto_connect") }
+        static var autoConnectSub: String { tr("watch_auto_connect_sub") }
         static var lastSync: String { tr("watch_last_sync") }
         static var battery: String { tr("watch_battery") }
         static var todayTime: String { tr("watch_today_time") }

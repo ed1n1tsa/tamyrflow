@@ -8,6 +8,12 @@ struct DashboardPage: View {
     @Binding var selectedTab: MainTab
 
     @StateObject private var indicators: IndicatorsService
+    #if TAMYRFLOW_BETA
+    @ObservedObject private var metricSync = MetricHistorySyncService.shared
+    @ObservedObject private var sleepSync = BetaSleepSyncService.shared
+    @ObservedObject private var watchSync = WatchFullSyncService.shared
+    @State private var showSleep = false
+    #endif
     @State private var activityPeriod: HomeActivityPeriod = .week
     @State private var showConnectWatch = false
     @State private var showMyWatch = false
@@ -19,10 +25,7 @@ struct DashboardPage: View {
     }
 
     private var isWatchConnected: Bool {
-        switch vm.bleService.connectionStatus {
-        case .connected, .verified: return true
-        default: return false
-        }
+        vm.bleService.isWatchSessionReady
     }
 
     var body: some View {
@@ -32,6 +35,9 @@ struct DashboardPage: View {
                     header
                     watchCard
                     indicatorsSection
+                    #if TAMYRFLOW_BETA
+                    sleepHomeCard
+                    #endif
                     activitySection
                 }
                 .padding(.horizontal, ProfileTheme.contentInset)
@@ -46,11 +52,24 @@ struct DashboardPage: View {
             .toolbar(.hidden, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .task {
+                #if TAMYRFLOW_BETA
+                metricSync.loadCache()
+                sleepSync.loadLatestStoredSleepForHome()
+                #else
                 await vm.performPullToRefresh(auth: auth)
+                #endif
                 await indicators.refresh()
             }
+            #if TAMYRFLOW_BETA
+            .onChange(of: watchSync.finishedAt) { _, _ in
+                Task { await indicators.refresh() }
+            }
+            #endif
             .onAppear {
                 Task { await indicators.refresh() }
+                #if TAMYRFLOW_BETA
+                sleepSync.loadLatestStoredSleepForHome()
+                #endif
             }
             .refreshable {
                 // Never leave a stuck measuring HUD after Home pull.
@@ -65,6 +84,11 @@ struct DashboardPage: View {
             .navigationDestination(isPresented: $showNotifications) {
                 NotificationsPage()
             }
+            #if TAMYRFLOW_BETA
+            .navigationDestination(isPresented: $showSleep) {
+                SleepMetricPageView()
+            }
+            #endif
             .fullScreenCover(isPresented: $showConnectWatch) {
                 WatchConnectFlowView {
                     showConnectWatch = false
@@ -137,11 +161,15 @@ struct DashboardPage: View {
                     .foregroundStyle(ProfileTheme.connected)
 
                 // Own row so “Sync: Today, 18:23” is never clipped by battery/chevron.
+                #if TAMYRFLOW_BETA
+                WatchSyncStatusView(font: AppFont.interBold(11), color: ProfileTheme.accentSoft)
+                #else
                 Label(syncLabel, systemImage: "arrow.triangle.2.circlepath")
                     .font(AppFont.interBold(11))
                     .foregroundStyle(ProfileTheme.accentSoft)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -160,10 +188,15 @@ struct DashboardPage: View {
                 Text(L10n.Home.watchDisconnected)
                     .font(AppFont.interBold(16))
                     .foregroundStyle(.white)
-                Text(L10n.Home.watchDisconnectedBody)
+                Text(watchDisconnectedBody)
                     .font(AppFont.interBold(12))
                     .foregroundStyle(ProfileTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                #if TAMYRFLOW_BETA
+                if watchSync.lastCompleteAt != nil {
+                    WatchSyncStatusView(font: AppFont.interBold(11), color: ProfileTheme.accentSoft)
+                }
+                #endif
 
                 HStack(spacing: 8) {
                     Button { showConnectWatch = true } label: {
@@ -235,7 +268,7 @@ struct DashboardPage: View {
                     smallMetricCard(
                         title: L10n.Home.oxygen,
                         value: oxygenText,
-                        subtitle: statSubtitle(for: .spo2, unit: "%"),
+                        subtitle: statSubtitle(for: .spo2, unit: ""),
                         tint: Color(red: 0.25, green: 0.65, blue: 1.0),
                         icon: "drop.fill"
                     )
@@ -253,7 +286,7 @@ struct DashboardPage: View {
                     smallMetricCard(
                         title: L10n.Home.temperature,
                         value: temperatureText,
-                        subtitle: statSubtitle(for: .temperature, unit: "°C"),
+                        subtitle: statSubtitle(for: .temperature, unit: temperatureUnit),
                         tint: Color(red: 1.0, green: 0.55, blue: 0.2),
                         icon: "thermometer.medium"
                     )
@@ -271,7 +304,7 @@ struct DashboardPage: View {
                     smallMetricCard(
                         title: L10n.Home.pressure,
                         value: pressureText,
-                        subtitle: statSubtitle(for: .bloodPressure, unit: "mmHg"),
+                        subtitle: statSubtitle(for: .bloodPressure, unit: L10n.Indicators.unit(for: .bloodPressure)),
                         tint: Color(red: 0.7, green: 0.4, blue: 1.0),
                         icon: "waveform.path.ecg"
                     )
@@ -379,8 +412,25 @@ struct DashboardPage: View {
         )
     }
 
+    /// Beta shows °C next to the value, so the line below holds only the time.
+    private var temperatureUnit: String {
+        #if TAMYRFLOW_BETA
+        ""
+        #else
+        "°C"
+        #endif
+    }
+
+    private var knownSteps: Int? {
+        #if TAMYRFLOW_BETA
+        vm.healthService.todaySteps ?? metricSync.todayActivity?.steps
+        #else
+        vm.healthService.todaySteps
+        #endif
+    }
+
     private var stepsCard: some View {
-        let steps = vm.healthService.todaySteps
+        let steps = knownSteps
         let target = 10_000
         let ratio = steps.map { min(1, Double($0) / Double(target)) } ?? 0
 
@@ -586,6 +636,15 @@ struct DashboardPage: View {
 
     // MARK: - Data helpers
 
+    private var watchDisconnectedBody: String {
+        #if TAMYRFLOW_BETA
+        if vm.bleService.hasSavedPairing {
+            return vm.bleService.linkStatusLabel
+        }
+        #endif
+        return L10n.Home.watchDisconnectedBody
+    }
+
     private var watchDisplayName: String {
         let name = vm.currentDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty || name == "-" { return "Tamyr Watch" }
@@ -606,7 +665,24 @@ struct DashboardPage: View {
         indicators.cards.first(where: { $0.kind == kind })
     }
 
+    #if TAMYRFLOW_BETA
+    /// The newest record by measurement time, whether it came from the watch or from the account.
+    private func newestSample(_ kind: IndicatorKind) -> (value: Double, secondary: Double?, recordedAt: Date)? {
+        let local = metricSync.latest[kind.metricKey]
+        if let card = card(for: kind), let value = card.lastValue, let date = card.lastRecordedAt,
+           date > (local?.recordedAt ?? .distantPast) {
+            return (value, card.lastSecondary, date)
+        }
+        return local.map { ($0.value, $0.secondary, $0.recordedAt) }
+    }
+    #endif
+
     private var pulseValue: Int? {
+        #if TAMYRFLOW_BETA
+        if let sample = newestSample(.heartRate), (30...250).contains(sample.value) {
+            return Int(sample.value.rounded())
+        }
+        #endif
         if let hr = vm.healthService.heartRate?.value, (30...250).contains(hr) { return hr }
         if let last = vm.healthService.heartRateHistory.last?.value, last >= 30 {
             return Int(last.rounded())
@@ -624,6 +700,11 @@ struct DashboardPage: View {
 
     private var pulseStatLine: String {
         if pulseValue != nil {
+            #if TAMYRFLOW_BETA
+            if let sample = newestSample(.heartRate) {
+                return "\(L10n.Home.bpm) · \(PulseFormatters.relativeDateTime(sample.recordedAt))"
+            }
+            #endif
             if let trend = card(for: .heartRate)?.trendPercent {
                 return "\(L10n.Home.bpm) · \(String(format: "%+.0f%%", trend))"
             }
@@ -633,6 +714,11 @@ struct DashboardPage: View {
     }
 
     private var oxygenText: String {
+        #if TAMYRFLOW_BETA
+        if let sample = newestSample(.spo2), sample.value > 0 {
+            return "\(Int(sample.value.rounded()))%"
+        }
+        #endif
         if let v = vm.healthService.oxygen?.value, v > 0 { return "\(v)%" }
         if let stored = card(for: .spo2)?.primaryValue, stored > 0 {
             return "\(Int(stored.rounded()))%"
@@ -641,6 +727,12 @@ struct DashboardPage: View {
     }
 
     private var pressureText: String {
+        #if TAMYRFLOW_BETA
+        if let sample = newestSample(.bloodPressure),
+           sample.value > 0, let dia = sample.secondary, dia > 0 {
+            return "\(Int(sample.value.rounded()))/\(Int(dia.rounded()))"
+        }
+        #endif
         if let bp = vm.healthService.bloodPressure,
            bp.systolic > 0, bp.diastolic > 0 {
             return "\(bp.systolic)/\(bp.diastolic)"
@@ -655,6 +747,11 @@ struct DashboardPage: View {
     }
 
     private var temperatureText: String {
+        #if TAMYRFLOW_BETA
+        if let sample = newestSample(.temperature), sample.value > 30 {
+            return String(format: "%.1f °C", sample.value)
+        }
+        #endif
         if let body = vm.healthService.temperature?.bodyTemperature, body > 30 {
             return String(format: "%.1f °C", body)
         }
@@ -668,6 +765,16 @@ struct DashboardPage: View {
     }
 
     private func statSubtitle(for kind: IndicatorKind, unit: String) -> String {
+        #if TAMYRFLOW_BETA
+        if let sample = newestSample(kind) {
+            let time = PulseFormatters.relativeDateTime(sample.recordedAt)
+            return unit.isEmpty ? time : "\(unit) · \(time)"
+        }
+        if displayedValueExists(for: kind) {
+            return unit.isEmpty ? L10n.Pulse.lastMeasurement : unit
+        }
+        return L10n.Home.statsFromHistory
+        #else
         guard let card = card(for: kind), card.primaryValue != nil else {
             return L10n.Home.statsFromHistory
         }
@@ -675,10 +782,86 @@ struct DashboardPage: View {
             return "\(unit) · \(String(format: "%+.0f%%", trend))"
         }
         return unit
+        #endif
     }
 
+    private func displayedValueExists(for kind: IndicatorKind) -> Bool {
+        switch kind {
+        case .spo2:
+            return oxygenText != L10n.Home.noData
+        case .temperature:
+            return temperatureText != L10n.Home.noData
+        case .bloodPressure:
+            return pressureText != L10n.Home.noData
+        default:
+            return card(for: kind)?.primaryValue != nil
+        }
+    }
+
+    #if TAMYRFLOW_BETA
+    private var sleepHomeCard: some View {
+        Button {
+            if let date = sleepSync.homeSleep?.date {
+                sleepSync.selectedDate = date
+            }
+            showSleep = true
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "moon.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.62, green: 0.72, blue: 1.0))
+                    .frame(width: 48, height: 48)
+                    .background(Circle().fill(Color(red: 0.35, green: 0.45, blue: 0.95).opacity(0.22)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.Home.sleep)
+                        .font(AppFont.interBold(13))
+                        .foregroundStyle(ProfileTheme.muted)
+                    if let sleep = sleepSync.homeSleep {
+                        Text(String(format: L10n.Home.sleepDurationFormat, sleep.minutes / 60, sleep.minutes % 60))
+                            .font(AppFont.interBold(22))
+                            .foregroundStyle(.white)
+                        Text(sleepRangeText(sleep))
+                            .font(AppFont.interBold(12))
+                            .foregroundStyle(ProfileTheme.muted)
+                        Text(sleepDayText(sleep))
+                            .font(AppFont.interBold(12))
+                            .foregroundStyle(ProfileTheme.muted)
+                    } else {
+                        Text(L10n.Home.noData)
+                            .font(AppFont.interBold(22))
+                            .foregroundStyle(.white)
+                        Text(L10n.Home.sleepSyncWatch)
+                            .font(AppFont.interBold(12))
+                            .foregroundStyle(ProfileTheme.muted)
+                    }
+                }
+                Spacer()
+            }
+            .padding(16)
+            .homeGlassCard()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func sleepRangeText(_ sleep: BetaSleepSyncService.HomeSleepSummary) -> String {
+        let start = BetaSleepSyncService.clockText(sleep.fallAsleep) ?? "—"
+        let end = BetaSleepSyncService.clockText(sleep.wake) ?? "—"
+        return "\(start) — \(end)"
+    }
+
+    private func sleepDayText(_ sleep: BetaSleepSyncService.HomeSleepSummary) -> String {
+        let wake = BetaSleepSyncService.parseSleepDate(sleep.wake) ?? sleep.date
+        if Calendar.current.isDateInToday(wake) { return L10n.Home.sleepToday }
+        if Calendar.current.isDateInYesterday(wake) { return L10n.Pulse.yesterday }
+        let formatter = DateFormatter()
+        formatter.locale = PulseFormatters.locale
+        formatter.setLocalizedDateFormatFromTemplate("d MMM")
+        return formatter.string(from: wake)
+    }
+    #endif
+
     private var todayStepsValue: Int {
-        if let live = vm.healthService.todaySteps, live > 0 { return live }
+        if let live = knownSteps, live > 0 { return live }
         if let series = card(for: .steps)?.series,
            let today = series.last(where: { Calendar.current.isDateInToday($0.date) }),
            today.value > 0 {

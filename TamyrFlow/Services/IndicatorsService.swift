@@ -1,3 +1,4 @@
+import Auth
 import Combine
 import Foundation
 import Supabase
@@ -12,11 +13,37 @@ final class IndicatorsService: ObservableObject {
     @Published var lastError: String?
 
     private let auth: AuthService
+    private var refreshTask: Task<Void, Never>?
 
     init(auth: AuthService) {
         self.auth = auth
         cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
+        #if TAMYRFLOW_BETA
+        restoreCards()
+        #endif
     }
+
+    #if TAMYRFLOW_BETA
+    /// The default week is kept on the phone, so a start without internet is not empty.
+    private struct SavedCards: Codable {
+        var userID: UUID
+        var cards: [IndicatorCardModel]
+    }
+
+    private static let cardsKey = "tamyrflow.indicators.week"
+
+    private func saveCards(userID: UUID) {
+        guard period == .days7, Calendar.current.isDateInToday(rangeEnd) else { return }
+        UserDefaults.standard.set(try? JSONEncoder().encode(SavedCards(userID: userID, cards: cards)), forKey: Self.cardsKey)
+    }
+
+    private func restoreCards() {
+        guard let uid = auth.session?.user.id,
+              let data = UserDefaults.standard.data(forKey: Self.cardsKey),
+              let saved = try? JSONDecoder().decode(SavedCards.self, from: data), saved.userID == uid else { return }
+        cards = saved.cards
+    }
+    #endif
 
     var rangeStart: Date {
         let cal = Calendar.current
@@ -36,6 +63,23 @@ final class IndicatorsService: ObservableObject {
     }
 
     func refresh() async {
+        #if TAMYRFLOW_BETA
+        if let refreshTask {
+            await refreshTask.value
+            return
+        }
+        let task = Task { await self.performRefresh() }
+        refreshTask = task
+        await task.value
+        if refreshTask == task {
+            refreshTask = nil
+        }
+        #else
+        await performRefresh()
+        #endif
+    }
+
+    private func performRefresh() async {
         guard let uid = auth.session?.user.id else {
             cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
             return
@@ -58,6 +102,22 @@ final class IndicatorsService: ObservableObject {
         }
 
         do {
+            #if TAMYRFLOW_BETA
+            let newestFirst: [Row] = try await PagedQuery.rows { first, last in
+                let response: PostgrestResponse<[Row]> = try await auth.client
+                    .from("measurements")
+                    .select("metric,value,value_secondary,recorded_at")
+                    .eq("user_id", value: uid.uuidString)
+                    .gte("recorded_at", value: iso.string(from: start))
+                    .lt("recorded_at", value: iso.string(from: endExclusive))
+                    .order("recorded_at", ascending: false)
+                    .order("id", ascending: false)
+                    .range(from: first, to: last)
+                    .execute()
+                return response.value
+            }
+            let rows = Array(newestFirst.reversed())
+            #else
             let response: PostgrestResponse<[Row]> = try await auth.client
                 .from("measurements")
                 .select("metric,value,value_secondary,recorded_at")
@@ -66,8 +126,10 @@ final class IndicatorsService: ObservableObject {
                 .lt("recorded_at", value: iso.string(from: endExclusive))
                 .order("recorded_at", ascending: true)
                 .execute()
+            let rows = response.value
+            #endif
 
-            let parsed: [(metric: String, value: Double, value_secondary: Double?, recorded_at: Date)] = response.value.compactMap { row in
+            let parsed: [(metric: String, value: Double, value_secondary: Double?, recorded_at: Date)] = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 return (row.metric, row.value, row.value_secondary, date)
             }
@@ -78,9 +140,19 @@ final class IndicatorsService: ObservableObject {
                 built.append(buildCard(kind: kind, rows: rows, start: start, end: rangeEnd))
             }
             cards = built
+            #if TAMYRFLOW_BETA
+            saveCards(userID: uid)
+            #endif
         } catch {
+            #if TAMYRFLOW_BETA
+            if RequestCancellation.isCancellation(error) {
+                return
+            }
+            lastError = error.localizedDescription
+            #else
             lastError = error.localizedDescription
             cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
+            #endif
         }
     }
 
@@ -183,7 +255,10 @@ final class IndicatorsService: ObservableObject {
             primaryValue: primary,
             secondaryValue: secondary,
             trendPercent: trend,
-            series: series
+            series: series,
+            lastValue: rows.last?.value,
+            lastSecondary: rows.last?.value_secondary,
+            lastRecordedAt: rows.last?.recorded_at
         )
     }
 
@@ -200,7 +275,7 @@ final class IndicatorsService: ObservableObject {
         return ((b - a) / a) * 100.0
     }
 
-    private static func parseTimestamp(_ raw: String) -> Date? {
+    static func parseTimestamp(_ raw: String) -> Date? {
         let frac = ISO8601DateFormatter()
         frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = frac.date(from: raw) { return d }

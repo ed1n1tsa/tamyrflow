@@ -38,6 +38,9 @@
 		FAE2A15C2F6ED6100085824D /* VeepooBleSDK.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FAE29F9F2F6E8FCE0085824D /* VeepooBleSDK.framework */; };
 		FAE2A1612F6EE0000085824D /* JL_BLEKit_NoDup.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FAE2A1602F6EE0000085824D /* JL_BLEKit_NoDup.a */; };
 		FAE2A3002F8000010085824D /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = FAE2A3012F8000010085824D /* Supabase */; };
+		FAE2B0102F9000010085824D /* WatchLinkLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE2B0112F9000010085824D /* WatchLinkLogic.swift */; };
+		FAE2B0142F9000010085824D /* WatchHistoryLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE2B0152F9000010085824D /* WatchHistoryLogic.swift */; };
+		FAE2B0122F9000010085824D /* WatchPairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE2B0132F9000010085824D /* WatchPairingStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -103,12 +106,21 @@
 		FAE2A0252F6E91140085824D /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		FAE2A0E32F6EA1000085824D /* ZipZap.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = ZipZap.framework; sourceTree = "<group>"; };
 		FAE2A1602F6EE0000085824D /* JL_BLEKit_NoDup.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = JL_BLEKit_NoDup.a; sourceTree = "<group>"; };
+		FAE2B0012F9000010085824D /* TamyrFlowTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TamyrFlowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		FAE2B0112F9000010085824D /* WatchLinkLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchLinkLogic.swift; path = TamyrFlow/Services/WatchLinkLogic.swift; sourceTree = SOURCE_ROOT; };
+		FAE2B0152F9000010085824D /* WatchHistoryLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchHistoryLogic.swift; path = TamyrFlow/Services/WatchHistoryLogic.swift; sourceTree = SOURCE_ROOT; };
+		FAE2B0132F9000010085824D /* WatchPairingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchPairingStore.swift; path = TamyrFlow/Services/WatchPairingStore.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		FAE29F732F6E713D0085824D /* TamyrFlow */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = TamyrFlow;
+			sourceTree = "<group>";
+		};
+		FAE2B0022F9000010085824D /* TamyrFlowTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TamyrFlowTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -129,6 +141,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FAE2B0052F9000010085824D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -146,6 +165,10 @@
 				FAE29F9F2F6E8FCE0085824D /* VeepooBleSDK.framework */,
 				FAE2A0E32F6EA1000085824D /* ZipZap.framework */,
 				FAE29F732F6E713D0085824D /* TamyrFlow */,
+				FAE2B0022F9000010085824D /* TamyrFlowTests */,
+				FAE2B0112F9000010085824D /* WatchLinkLogic.swift */,
+				FAE2B0152F9000010085824D /* WatchHistoryLogic.swift */,
+				FAE2B0132F9000010085824D /* WatchPairingStore.swift */,
 				FAE29F722F6E713D0085824D /* Products */,
 			);
 			sourceTree = "<group>";
@@ -154,6 +177,7 @@
 			isa = PBXGroup;
 			children = (
 				FAE29F712F6E713D0085824D /* TamyrFlow.app */,
+				FAE2B0012F9000010085824D /* TamyrFlowTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -268,6 +292,25 @@
 			productReference = FAE29F712F6E713D0085824D /* TamyrFlow.app */;
 			productType = "com.apple.product-type.application";
 		};
+		FAE2B0032F9000010085824D /* TamyrFlowTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FAE2B00A2F9000010085824D /* Build configuration list for PBXNativeTarget "TamyrFlowTests" */;
+			buildPhases = (
+				FAE2B0042F9000010085824D /* Sources */,
+				FAE2B0052F9000010085824D /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				FAE2B0022F9000010085824D /* TamyrFlowTests */,
+			);
+			name = TamyrFlowTests;
+			productName = TamyrFlowTests;
+			productReference = FAE2B0012F9000010085824D /* TamyrFlowTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -306,6 +349,7 @@
 			projectRoot = "";
 			targets = (
 				FAE29F702F6E713D0085824D /* TamyrFlow */,
+				FAE2B0032F9000010085824D /* TamyrFlowTests */,
 			);
 		};
 /* End PBXProject section */
@@ -366,6 +410,16 @@
 				FAE2A0092F6E90B90085824D /* FMResultSet.m in Sources */,
 				FAE2A00A2F6E90B90085824D /* FMDatabaseQueue.m in Sources */,
 				FAE2A00B2F6E90B90085824D /* FMDatabaseAdditions.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FAE2B0042F9000010085824D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FAE2B0102F9000010085824D /* WatchLinkLogic.swift in Sources */,
+				FAE2B0142F9000010085824D /* WatchHistoryLogic.swift in Sources */,
+				FAE2B0122F9000010085824D /* WatchPairingStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -787,7 +841,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_ENTITLEMENTS = Config/TamyrFlow.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 16;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -838,6 +892,70 @@
 			};
 			name = Beta;
 		};
+		FAE2B00B2F9000010085824D /* DebugObjC */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tamyrflow.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = DebugObjC;
+		};
+		FAE2B0072F9000010085824D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tamyrflow.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		FAE2B0082F9000010085824D /* Beta */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tamyrflow.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Beta;
+		};
+		FAE2B0092F9000010085824D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tamyrflow.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -859,6 +977,17 @@
 				FAE29F8B2F6E713E0085824D /* DebugObjC */,
 				FAE29F8D2F6E713E0085824D /* Beta */,
 				FAE29F7E2F6E713E0085824D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FAE2B00A2F9000010085824D /* Build configuration list for PBXNativeTarget "TamyrFlowTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FAE2B0072F9000010085824D /* Debug */,
+				FAE2B00B2F9000010085824D /* DebugObjC */,
+				FAE2B0082F9000010085824D /* Beta */,
+				FAE2B0092F9000010085824D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
