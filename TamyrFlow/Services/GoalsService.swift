@@ -59,13 +59,19 @@ final class GoalsService: ObservableObject {
 
             var map: [UUID: GoalProgress] = [:]
             for goal in goals {
-                if let row = try await fetchOrCreateProgress(for: goal, userId: uid) {
-                    map[goal.id] = row
+                do {
+                    map[goal.id] = try await progress(for: goal, userId: uid)
+                } catch {
+                    if RequestCancellation.isCancellation(error) { throw error }
+                    // One failed goal keeps its last known progress and does not stop the others.
+                    map[goal.id] = progressByGoalId[goal.id]
+                    lastError = error.localizedDescription
                 }
             }
             progressByGoalId = map
             await rescheduleNotifications()
         } catch {
+            if RequestCancellation.isCancellation(error) { return }
             lastError = error.localizedDescription
         }
     }
@@ -225,42 +231,13 @@ final class GoalsService: ObservableObject {
         guard let uid = auth.session?.user.id else { return }
         lastError = nil
         do {
-            let start = GoalPeriodMath.periodStart(for: goal.period)
-            let startStr = GoalPeriodMath.dateOnlyString(start)
-            let current = progressByGoalId[goal.id]?.currentValue ?? 0
-            let next = max(0, current + amount)
-
-            if let existing = progressByGoalId[goal.id] {
-                struct Patch: Encodable {
-                    let current_value: Double
-                    let source: String
-                }
-                try await auth.client
-                    .from("goal_progress")
-                    .update(Patch(current_value: next, source: "manual"))
-                    .eq("id", value: existing.id.uuidString)
-                    .execute()
-            } else {
-                struct Insert: Encodable {
-                    let goal_id: String
-                    let user_id: String
-                    let period_start: String
-                    let current_value: Double
-                    let source: String
-                }
-                try await auth.client
-                    .from("goal_progress")
-                    .insert(
-                        Insert(
-                            goal_id: goal.id.uuidString,
-                            user_id: uid.uuidString,
-                            period_start: startStr,
-                            current_value: next,
-                            source: "manual"
-                        )
-                    )
-                    .execute()
-            }
+            try await GoalProgressStore.add(
+                client: auth.client,
+                goalId: goal.id,
+                userId: uid,
+                periodStart: GoalPeriodMath.dateOnlyString(GoalPeriodMath.periodStart(for: goal.period)),
+                delta: amount
+            )
             await refresh()
         } catch {
             lastError = error.localizedDescription
@@ -269,44 +246,13 @@ final class GoalsService: ObservableObject {
 
     // MARK: - Private
 
-    private func fetchOrCreateProgress(for goal: Goal, userId: UUID) async throws -> GoalProgress? {
-        let start = GoalPeriodMath.periodStart(for: goal.period)
-        let startStr = GoalPeriodMath.dateOnlyString(start)
-
-        let existing: PostgrestResponse<[GoalProgress]> = try await auth.client
-            .from("goal_progress")
-            .select()
-            .eq("goal_id", value: goal.id.uuidString)
-            .eq("period_start", value: startStr)
-            .limit(1)
-            .execute()
-
-        if let row = existing.value.first {
-            return row
-        }
-
-        struct Insert: Encodable {
-            let goal_id: String
-            let user_id: String
-            let period_start: String
-            let current_value: Double
-            let source: String
-        }
-
-        let inserted: PostgrestResponse<[GoalProgress]> = try await auth.client
-            .from("goal_progress")
-            .insert(
-                Insert(
-                    goal_id: goal.id.uuidString,
-                    user_id: userId.uuidString,
-                    period_start: startStr,
-                    current_value: 0,
-                    source: "manual"
-                )
-            )
-            .select()
-            .execute()
-        return inserted.value.first
+    private func progress(for goal: Goal, userId: UUID) async throws -> GoalProgress? {
+        try await GoalProgressStore.row(
+            client: auth.client,
+            goalId: goal.id,
+            userId: userId,
+            periodStart: GoalPeriodMath.dateOnlyString(GoalPeriodMath.periodStart(for: goal.period))
+        )
     }
 
     private func rescheduleNotifications() async {

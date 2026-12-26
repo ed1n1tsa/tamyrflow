@@ -372,48 +372,16 @@ final class ActivityService: ObservableObject {
         let periodStart = GoalPeriodMath.periodStart(for: goal.period, now: selectedDate)
         let startStr = GoalPeriodMath.dateOnlyString(periodStart)
 
-        struct Row: Decodable {
-            let id: UUID
-            let current_value: Double
-        }
-
-        if let response: PostgrestResponse<[Row]> = try? await auth.client
-            .from("goal_progress")
-            .select("id,current_value")
-            .eq("goal_id", value: goal.id.uuidString)
-            .eq("period_start", value: startStr)
-            .limit(1)
-            .execute(),
-           let existing = response.value.first {
-            struct Patch: Encodable {
-                let current_value: Double
-                let source: String
-            }
-            try? await auth.client
-                .from("goal_progress")
-                .update(Patch(current_value: existing.current_value + delta, source: "manual"))
-                .eq("id", value: existing.id.uuidString)
-                .execute()
-        } else {
-            struct Insert: Encodable {
-                let goal_id: String
-                let user_id: String
-                let period_start: String
-                let current_value: Double
-                let source: String
-            }
-            try? await auth.client
-                .from("goal_progress")
-                .insert(
-                    Insert(
-                        goal_id: goal.id.uuidString,
-                        user_id: uid.uuidString,
-                        period_start: startStr,
-                        current_value: delta,
-                        source: "manual"
-                    )
-                )
-                .execute()
+        do {
+            try await GoalProgressStore.add(
+                client: auth.client,
+                goalId: goal.id,
+                userId: uid,
+                periodStart: startStr,
+                delta: delta
+            )
+        } catch {
+            print("[Goals] manual progress not saved: \(GoalProgressStore.lastStatus)")
         }
     }
 
