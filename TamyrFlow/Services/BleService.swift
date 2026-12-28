@@ -717,11 +717,19 @@ extension BleService {
         lines.append(contentsOf: WatchMonitoringService.shared.reportLines())
         lines.append(contentsOf: ManualStoreCheckService.shared.reportLines())
         lines.append(contentsOf: HRVDiagnosticsService.read(ble: self).reportLines())
+        lines.append(HRVHistoryStore.shared.reportLine())
         return lines.joined(separator: "\n")
     }
 
     /// Address the SDK keys its local tables by, also while the watch is away.
     var pairedDeviceAddress: String? { pairing?.deviceAddress }
+
+    /// Address of the watch paired by this account.
+    func pairedDeviceAddress(of userID: String) -> String? {
+        guard boundUserID == userID, let pairing, pairing.userID == userID else { return nil }
+        let address = pairing.deviceAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        return address.isEmpty ? nil : address
+    }
 
     fileprivate func handleVerifiedConnection(session: Int) {
         guard session == connectGeneration else {

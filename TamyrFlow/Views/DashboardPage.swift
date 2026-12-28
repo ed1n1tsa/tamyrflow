@@ -37,6 +37,8 @@ struct DashboardPage: View {
                 header
                 watchCard
                 indicatorsSection
+                routeLink(.hrv) { HRVHomeCard() }
+                    .buttonStyle(.plain)
                 sleepHomeCard
                 activitySection
             }
@@ -49,6 +51,7 @@ struct DashboardPage: View {
         }
         .task {
             metricSync.loadCache()
+            HRVHistoryStore.shared.reload()
             sleepSync.loadLatestStoredSleepForHome()
             await indicators.refreshIfStale()
         }

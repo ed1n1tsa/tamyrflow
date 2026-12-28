@@ -40,6 +40,10 @@ final class AppRouter: ObservableObject {
     private var periods = ScreenMemory<PulsePeriod>()
     /// Day last shown on the sleep screen during this session.
     var sleepDate: Date?
+    var hrvPeriod: PulsePeriod? {
+        get { periods["hrv"] }
+        set { periods["hrv"] = newValue }
+    }
     private var leaveGuards: [AppTab: (route: AppRoute, ask: () -> Void)] = [:]
 
     var tab: MainTab { MainTab(state.tab) }
@@ -130,6 +134,7 @@ final class AppRouter: ObservableObject {
         let key: String?
         switch route {
         case .pulse: key = "pulse"
+        case .hrv: key = "hrv"
         case .metric(let metric): key = metric.rawValue
         default: key = nil
         }

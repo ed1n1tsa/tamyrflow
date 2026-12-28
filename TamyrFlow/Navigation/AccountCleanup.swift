@@ -9,6 +9,7 @@ enum AccountCleanup {
         MetricHistorySyncService.shared.loadCache()
         BetaSleepSyncService.shared.loadLatestStoredSleepForHome()
         SleepHistoryStore.shared.load(Date())
+        HRVHistoryStore.shared.reload()
         Task { await GoalNotificationService.cancelAllGoalNotifications() }
     }
 }

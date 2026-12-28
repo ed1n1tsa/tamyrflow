@@ -133,6 +133,8 @@ struct BetaRootTabView: View {
             LegalDocumentView(kind: kind == .terms ? .terms : (kind == .privacyPolicy ? .privacyPolicy : .privacyControls))
         case .goalsHistory:
             GoalsHistoryView(service: goals)
+        case .hrv:
+            HRVPageView()
         case .hrvDiagnostics:
             HRVDiagnosticsView()
         case .activityDetail(let id):

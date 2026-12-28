@@ -514,6 +514,32 @@ enum L10n {
     #endif
 
     #if TAMYRFLOW_BETA
+    enum HRV {
+        static var title: String { tr("hrv_title") }
+        static var unit: String { tr("hrv_unit") }
+        static var msFormat: String { tr("hrv_ms_format") }
+        static var emptyHint: String { tr("hrv_empty_hint") }
+        static var emptyPeriod: String { tr("hrv_empty_period") }
+        static var periodAverage: String { tr("hrv_period_average") }
+        static var changeFormat: String { tr("hrv_change_format") }
+        static var chartHint: String { tr("hrv_chart_hint") }
+        static var dailyHint: String { tr("hrv_daily_hint") }
+        static var dayAverageFormat: String { tr("hrv_day_average_format") }
+        static var previous: String { tr("hrv_previous") }
+        static var next: String { tr("hrv_next") }
+        static var average: String { tr("hrv_average") }
+        static var minimum: String { tr("hrv_minimum") }
+        static var maximum: String { tr("hrv_maximum") }
+        static var count: String { tr("hrv_count") }
+        static var dayAverage: String { tr("hrv_day_average") }
+        static var nightAverage: String { tr("hrv_night_average") }
+        static var aboutTitle: String { tr("hrv_about_title") }
+        static var aboutBody: String { tr("hrv_about_body") }
+        static var monitoring: String { tr("hrv_monitoring") }
+    }
+    #endif
+
+    #if TAMYRFLOW_BETA
     enum HRVDiag {
         static var title: String { tr("hrv_diag_title") }
         static var entrySub: String { tr("hrv_diag_entry_sub") }

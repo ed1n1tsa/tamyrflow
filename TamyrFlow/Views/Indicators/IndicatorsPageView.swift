@@ -50,6 +50,12 @@ struct IndicatorsPageView: View {
                             .buttonStyle(.plain)
                         }
                         Button {
+                            router?.push(.hrv, initialPeriod: service.period == .days7 ? .week : .month)
+                        } label: {
+                            HRVIndicatorCard(days: service.period.dayCount, rangeEnd: service.rangeEnd)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
                             router?.push(.sleep)
                         } label: {
                             sleepCard
@@ -69,6 +75,7 @@ struct IndicatorsPageView: View {
         }
         .task {
             sleepSync.loadLatestStoredSleepForHome()
+            HRVHistoryStore.shared.reload()
             await service.refreshIfStale()
         }
         .onChange(of: watchSync.finishedAt) { _, _ in

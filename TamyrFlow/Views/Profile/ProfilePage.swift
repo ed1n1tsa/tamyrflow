@@ -109,7 +109,9 @@ struct ProfilePage: View {
             Button(L10n.Profile.deleteConfirmAction, role: .destructive) {
                 Task {
                     do {
+                        let deleted = HRVHistoryStore.shared.accountID
                         try await auth.deleteAccount()
+                        if let deleted { HRVHistoryStore.shared.remove(account: deleted) }
                     } catch {
                         auth.lastError = error.localizedDescription
                         errorAlert = error.localizedDescription

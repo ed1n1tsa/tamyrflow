@@ -71,6 +71,8 @@ final class WatchMonitoringService: ObservableObject {
 
     @Published private(set) var settings: [Setting] = []
     @Published private(set) var wearDetection = SwitchState.unknown
+    /// Shown only. Changing the HRV switch has not been verified on the watch.
+    @Published private(set) var hrv = SwitchState.unknown
     @Published private(set) var configRead = ConfigRead.notRead
     @Published private(set) var busyMetric: Metric?
     @Published private(set) var isLoading = false
@@ -102,6 +104,24 @@ final class WatchMonitoringService: ObservableObject {
         if wearDetection != known.wear { wearDetection = known.wear }
         if settings != known.settings { settings = known.settings }
         if configRead != known.read { configRead = known.read }
+        refreshHRV()
+    }
+
+    private func refreshHRV() {
+        let next = hrvState()
+        if hrv != next { hrv = next }
+    }
+
+    private func hrvState() -> SwitchState {
+        guard let model else { return .unknown }
+        let capabilities: Data? = model.deviceFuctionDataTwo
+        if capabilities?.count == 20, model.hrvType == 0 { return .unsupported }
+        if usesMonitorList {
+            guard !models.isEmpty else { return .unknown }
+            guard let item = models.first(where: { $0.type.rawValue == 7 }) else { return .unsupported }
+            return item.on ? .enabled : .disabled
+        }
+        return packetState(13, model: model)
     }
 
     /// Reads the SDK state without changing anything published.
@@ -190,6 +210,7 @@ final class WatchMonitoringService: ObservableObject {
         models = list
         configRead = .monitorList
         settings = Metric.allCases.map(monitorSetting)
+        refreshHRV()
     }
 
     // MARK: - Change

@@ -43,6 +43,23 @@ enum HRVDiagnosticsService {
         return snapshot
     }
 
+    /// HRV records of the watch with this address. Nil when the database could not be read.
+    static func readHRV(tableID: String, saveDays: Int?, now: Date, calendar: Calendar) -> HRVDiagnosticsLogic.Summary? {
+        var days: [(start: Date, rows: [[String: Any]])] = []
+        for offset in 0..<HRVDiagnosticsLogic.dayCount(saveDays: saveDays) {
+            let start = HRVDiagnosticsLogic.dayStart(offset: offset, now: now, calendar: calendar)
+            let key = HRVDiagnosticsLogic.dayKey(start, calendar: calendar)
+            var rows: [[String: Any]] = []
+            let ok = TFTryObjC {
+                let stored = VPDataBaseOperation.veepooSDKGetDeviceHrvData(withDate: key, andTableID: tableID) as NSArray?
+                rows = (stored ?? []).compactMap(dictionary)
+            }
+            guard ok else { return nil }
+            days.append((start, rows))
+        }
+        return HRVDiagnosticsLogic.summarize(days, now: now, calendar: calendar)
+    }
+
     private static func dictionary(_ raw: Any) -> [String: Any]? {
         guard let source = raw as? NSDictionary else { return nil }
         var result: [String: Any] = [:]

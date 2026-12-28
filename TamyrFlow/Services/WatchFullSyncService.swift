@@ -109,6 +109,7 @@ final class WatchFullSyncService: ObservableObject {
         self.health = health
         self.auth = auth
         MetricHistorySyncService.shared.attach(ble: ble, auth: auth)
+        HRVHistoryStore.shared.attach(ble: ble, auth: auth)
         ManualStoreCheckService.shared.attach(ble: ble, health: health)
         WatchMonitoringService.shared.attach(ble: ble, health: health)
         lastCompleteAt = MetricHistorySyncService.shared.load("lastCompleteAt")
@@ -252,6 +253,10 @@ final class WatchFullSyncService: ObservableObject {
         sleep.loadSelectedDateFromDatabase()
         if run.allData == .complete { SleepHistoryStore.shared.recordSuccessfulSync() }
         run.parts.append(("sleep", sleep.homeSleep == nil ? "missing" : "ok"))
+        // HRV is read after the other metrics and does not take part in the sync status.
+        if run.allData == .complete || run.allData == .partial {
+            run.parts.append(("hrv", HRVHistoryStore.shared.importStoredRecords().rawValue))
+        }
 
         // The watch part is over. The screen shows the new values before the upload.
         run.outcome = WatchHistoryLogic.overall(

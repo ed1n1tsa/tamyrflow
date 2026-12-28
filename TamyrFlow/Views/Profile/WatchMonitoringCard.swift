@@ -32,6 +32,10 @@ struct WatchMonitoringCard: View {
                     divider
                     row(setting)
                 }
+                if monitoring.hrv != .unsupported {
+                    divider
+                    status(L10n.HRV.monitoring, monitoring.hrv)
+                }
                 if monitoring.wearDetection != .unsupported {
                     divider
                     status(L10n.Monitoring.wear, monitoring.wearDetection)

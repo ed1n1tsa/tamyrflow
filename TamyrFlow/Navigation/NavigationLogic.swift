@@ -21,6 +21,9 @@ enum AppRoute: Hashable {
     case goalsHistory
     case activityDetail(UUID)
     case hrvDiagnostics
+    #if TAMYRFLOW_BETA
+    case hrv
+    #endif
 
     enum MetricRoute: String, Hashable, CaseIterable {
         case spo2, temperature, bloodPressure, steps
