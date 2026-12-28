@@ -87,6 +87,7 @@ struct AddActivityFlowView: View {
         #endif
         .sheet(isPresented: $showDatePicker) {
             NavigationStack {
+                Group {
                 #if TAMYRFLOW_BETA
                 DatePicker("", selection: $draft.startedAt, in: ...Date())
                     .datePickerStyle(.graphical)
@@ -98,6 +99,7 @@ struct AddActivityFlowView: View {
                     .tint(ProfileTheme.accent)
                     .padding()
                 #endif
+                }
                 .navigationTitle(L10n.Activity.dateTime)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
