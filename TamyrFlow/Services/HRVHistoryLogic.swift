@@ -11,7 +11,7 @@ struct HRVSample: Codable, Equatable, Identifiable {
     /// The watch clock reading `yyyy-MM-ddTHH:mm`. Identifies the measurement after a time zone change.
     var clock: String
 
-    var id: String { clock }
+    var id: Date { recordedAt }
 
     enum CodingKeys: String, CodingKey {
         case recordedAt = "t"
@@ -36,17 +36,21 @@ enum HRVHistoryLogic {
 
     /// Adds new measurements to the saved ones. A saved measurement keeps its first timestamp.
     /// Measurements missing from `incoming` stay, because the SDK drops old days.
-    static func merge(_ saved: [HRVSample], _ incoming: [HRVSample], now: Date) -> [HRVSample] {
+    static func merge(_ saved: [HRVSample], _ incoming: [HRVSample], now: Date, fromCloud: Bool = false) -> [HRVSample] {
         let oldest = now.addingTimeInterval(-Double(keptDays) * 86_400)
-        var byClock: [String: HRVSample] = [:]
-        var times: Set<Date> = []
-        for sample in saved + incoming {
-            guard HRVDiagnosticsLogic.validRange.contains(sample.value), sample.recordedAt >= oldest,
-                  byClock[sample.clock] == nil, !times.contains(sample.recordedAt) else { continue }
-            byClock[sample.clock] = sample
-            times.insert(sample.recordedAt)
+        var byTime: [Date: HRVSample] = [:]
+        var clocks = Set<String>()
+        for sample in saved where sample.recordedAt >= oldest && HRVDiagnosticsLogic.validRange.contains(sample.value) {
+            byTime[sample.recordedAt] = sample
+            if !fromCloud { clocks.insert(sample.clock) }
         }
-        return byClock.values.sorted { $0.recordedAt < $1.recordedAt }
+        for sample in incoming where sample.recordedAt >= oldest && HRVDiagnosticsLogic.validRange.contains(sample.value) {
+            // Only SDK rows need wall-clock deduplication: the SDK omits offsets.
+            // Cloud rows have absolute timestamps, including both occurrences of a DST hour.
+            if !fromCloud && (byTime[sample.recordedAt] != nil || !clocks.insert(sample.clock).inserted) { continue }
+            byTime[sample.recordedAt] = sample
+        }
+        return byTime.values.sorted { $0.recordedAt < $1.recordedAt }
     }
 
     // MARK: - Periods
@@ -258,8 +262,65 @@ struct HRVHistoryFiles {
     }
 
     func load(account: String, deviceKey: String) -> [HRVSample] {
-        guard let folder = folder(account), !deviceKey.isEmpty else { return [] }
+        guard let folder = folder(account), Self.validKey(deviceKey) else { return [] }
         return read(folder.appendingPathComponent(deviceKey + ".json"))
+    }
+
+    /// The SDK address survives a change of iPhone; CoreBluetooth's peripheral UUID does not.
+    static func cloudKey(account: String, device: String) -> String {
+        name("hrv:v1:\(account.lowercased()):\(canonical(device))")
+    }
+
+    private static func canonical(_ device: String) -> String {
+        device.uppercased().filter { !$0.isWhitespace && $0 != ":" && $0 != "-" }
+    }
+
+    /// The SDK indexes only by watch, not user. After an observed handover, don't
+    /// import the previous account's cached SDK days. No measurements in this marker.
+    func sdkImportStart(account: String, device: String, now: Date) -> Date? {
+        struct Binding: Codable {
+            let key: String
+            let start: Date?
+        }
+        let url = root.appendingPathComponent("binding-" + Self.name(Self.canonical(device)))
+        let key = Self.cloudKey(account: account, device: device)
+        let start: Date?
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard let data = try? Data(contentsOf: url),
+                  let binding = try? JSONDecoder().decode(Binding.self, from: data) else { return nil }
+            if binding.key == key { return binding.start ?? .distantPast }
+            start = now
+        } else {
+            // On upgrade a different account may already have a Beta 21 file for this watch.
+            let oldFile = Self.name(device) + ".json"
+            let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            start = folders.contains {
+                $0.lastPathComponent != Self.name(account) &&
+                    FileManager.default.fileExists(atPath: $0.appendingPathComponent(oldFile).path)
+            } ? now : nil
+        }
+        guard let data = try? JSONEncoder().encode(Binding(key: key, start: start)),
+              write(data, to: url) else { return nil }
+        return start ?? .distantPast
+    }
+
+    static func validKey(_ key: String) -> Bool {
+        !key.isEmpty && key.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+
+    func lastCloudDevice(account: String) -> String? {
+        guard let folder = folder(account),
+              let data = try? Data(contentsOf: folder.appendingPathComponent("cloud-device")) else { return nil }
+        let key = String(decoding: data, as: UTF8.self)
+        return Self.validKey(key) ? key : nil
+    }
+
+    func saveCloudHistory(_ samples: [HRVSample], account: String, key: String) -> Bool {
+        guard let folder = folder(account), Self.validKey(key),
+              let data = try? JSONEncoder().encode(File(samples: samples)),
+              write(data, to: folder.appendingPathComponent(key + ".json")) else { return false }
+        return lastCloudDevice(account: account) == key ||
+            write(Data(key.utf8), to: folder.appendingPathComponent("cloud-device"))
     }
 
     func remove(account: String) {

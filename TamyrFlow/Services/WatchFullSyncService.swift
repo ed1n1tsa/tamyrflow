@@ -144,6 +144,7 @@ final class WatchFullSyncService: ObservableObject {
             return
         }
         periodicTask = Task { [weak self] in
+            HRVHistoryStore.shared.requestSync()
             await self?.sync(.foreground)
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
@@ -206,6 +207,8 @@ final class WatchFullSyncService: ObservableObject {
         }
 
         let metrics = MetricHistorySyncService.shared
+        let hrvAccount = auth.session?.user.id.uuidString
+        let hrvDevice = hrvAccount.flatMap { ble.pairedDeviceAddress(of: $0) }
         let known = metrics.databaseKeys()
 
         await WatchMonitoringService.shared.restorePulseHoldingGate()
@@ -254,7 +257,9 @@ final class WatchFullSyncService: ObservableObject {
         if run.allData == .complete { SleepHistoryStore.shared.recordSuccessfulSync() }
         run.parts.append(("sleep", sleep.homeSleep == nil ? "missing" : "ok"))
         // HRV is read after the other metrics and does not take part in the sync status.
-        if run.allData == .complete || run.allData == .partial {
+        if run.allData == .complete || run.allData == .partial,
+           let hrvAccount, auth.session?.user.id.uuidString == hrvAccount,
+           let hrvDevice, ble.pairedDeviceAddress(of: hrvAccount) == hrvDevice {
             run.parts.append(("hrv", HRVHistoryStore.shared.importStoredRecords().rawValue))
         }
 
