@@ -44,7 +44,7 @@ final class HRVHistoryStore: ObservableObject {
         files = HRVHistoryFiles(root: base.appendingPathComponent("HRVHistory", isDirectory: true))
         network.pathUpdateHandler = { [weak self] path in
             let connected = path.status == .satisfied
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self else { return }
                 let reconnected = self.offline && connected
                 self.offline = !connected

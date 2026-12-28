@@ -2,6 +2,13 @@
 import Foundation
 import Supabase
 
+// Supabase encodes RPC arguments outside the caller's actor.
+private nonisolated struct HRVMergeBatch: Encodable, Sendable {
+    let p_user_id: String
+    let p_device_key: String
+    let p_days: [HRVCloudDay]
+}
+
 @MainActor
 struct HRVSupabase: HRVCloudTransport {
     let client: SupabaseClient
@@ -29,12 +36,7 @@ struct HRVSupabase: HRVCloudTransport {
     }
 
     func merge(_ days: [HRVCloudDay], for scope: HRVCloudScope) async throws -> [HRVCloudDay] {
-        struct Batch: Encodable, Sendable {
-            let p_user_id: String
-            let p_device_key: String
-            let p_days: [HRVCloudDay]
-        }
-        let batch = Batch(p_user_id: scope.account, p_device_key: scope.deviceKey, p_days: days)
+        let batch = HRVMergeBatch(p_user_id: scope.account, p_device_key: scope.deviceKey, p_days: days)
         let response: PostgrestResponse<[HRVCloudDay]> = try await client
             .rpc("merge_hrv_days", params: batch)
             .select("day,seconds_utc,values_ms,offsets_min").execute()

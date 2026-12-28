@@ -16,6 +16,12 @@
 
 ---
 
+## 2026-12-28 — Сборка Beta 22: параметры RPC и импорт Auth
+
+- Место: `HRVSupabase.merge`, `WatchFullSyncService`. [Лог Xcode](https://github.com/ed1n1tsa/tamyrflow/actions/runs/52314127255/job/161791878066).
+- Причина: `main actor-isolated conformance of 'Batch' to 'Encodable'` — локальный тип в методе `@MainActor` наследовал изоляцию, а `rpc` требует `Encodable & Sendable`. Обращение к `session.user.id` отдельно требовало явного импорта `Auth`.
+- Исправление: вынести параметры RPC в `nonisolated` структуру уровня файла и импортировать `Auth` в месте проверки аккаунта. Проверять сборку конфигурации Beta в Xcode: синтаксический разбор и Linux-тесты не воспроизводят настройки изоляции приложения. [PR #27](https://github.com/ed1n1tsa/tamyrflow/pull/27).
+
 ## 2026-12-28 — Повторный импорт HRV при смене аккаунта
 
 - Место: `HRVHistoryStore` и локальная `hrv_table`. Риск найден при проверке кода Beta 21; утечка на физическом устройстве не установлена.
