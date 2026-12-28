@@ -23,18 +23,20 @@ enum HRVDiagnosticsService {
         for offset in 0..<HRVDiagnosticsLogic.dayCount(saveDays: snapshot.capabilities.saveDays) {
             let start = HRVDiagnosticsLogic.dayStart(offset: offset, now: now, calendar: calendar)
             let key = HRVDiagnosticsLogic.dayKey(start, calendar: calendar)
-            var hrv: NSArray?
-            var original: NSDictionary?
+            var hrv: [[String: Any]] = []
+            var original: [[String: Any]] = []
             let ok = TFTryObjC {
-                hrv = VPDataBaseOperation.veepooSDKGetDeviceHrvData(withDate: key, andTableID: tableID) as NSArray?
-                original = VPDataBaseOperation.veepooSDKGetOriginalData(withDate: key, andTableID: tableID) as NSDictionary?
+                let rows = VPDataBaseOperation.veepooSDKGetDeviceHrvData(withDate: key, andTableID: tableID) as NSArray?
+                let blocks = VPDataBaseOperation.veepooSDKGetOriginalData(withDate: key, andTableID: tableID) as NSDictionary?
+                hrv = (rows ?? []).compactMap(dictionary)
+                original = (blocks?.allValues ?? []).compactMap(dictionary)
             }
             guard ok else {
                 snapshot.source = .readFailed
                 return snapshot
             }
-            hrvDays.append((start, (hrv ?? []).compactMap(dictionary)))
-            stressDays.append((original?.allValues ?? []).compactMap(dictionary))
+            hrvDays.append((start, hrv))
+            stressDays.append(original)
         }
         snapshot.hrv = HRVDiagnosticsLogic.summarize(hrvDays, now: now, calendar: calendar)
         snapshot.stress = HRVDiagnosticsLogic.summarizeStress(stressDays)
