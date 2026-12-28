@@ -52,7 +52,11 @@ final class AppNotificationsStore: ObservableObject {
 
         if let lastSyncAt {
             let f = DateFormatter()
+            #if TAMYRFLOW_BETA
+            f.locale = Locale(identifier: LanguageStoreBootstrap.code)
+            #else
             f.locale = Locale(identifier: LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru")
+            #endif
             f.dateFormat = "HH:mm"
             let title = L10n.Notifications.syncTitle
             let body = String(format: L10n.Notifications.syncBody, f.string(from: lastSyncAt))

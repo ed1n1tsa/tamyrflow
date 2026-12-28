@@ -203,8 +203,14 @@ struct NotificationsPage: View {
 struct NotificationsBellButton: View {
     @ObservedObject private var store = AppNotificationsStore.shared
     var action: () -> Void
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "bell.fill")

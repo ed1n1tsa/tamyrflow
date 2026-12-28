@@ -188,6 +188,9 @@ struct GoalsListView: View {
                         .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(ProfileTheme.accent.opacity(0.9)))
+                        #if TAMYRFLOW_BETA
+                        .tapTarget()
+                        #endif
                 }
                 .buttonStyle(.plain)
             } else {

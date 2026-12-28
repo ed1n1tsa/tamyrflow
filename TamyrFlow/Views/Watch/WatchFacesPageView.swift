@@ -246,11 +246,11 @@ struct WatchFacesPageView: View {
             return
         }
         #if TAMYRFLOW_BETA
-        guard await WatchBleGate.acquire(.monitoring, waitingUpTo: 15) else {
+        guard await WatchBleGate.acquire(.deviceInfo, waitingUpTo: 15) else {
             errorMessage = L10n.Nav.watchBusy
             return
         }
-        defer { WatchBleGate.release(.monitoring) }
+        defer { WatchBleGate.release(.deviceInfo) }
         #endif
         selectedStyle = await vm.bleService.readBuiltInDialStyle()
     }
@@ -263,11 +263,11 @@ struct WatchFacesPageView: View {
         defer { isApplying = false }
 
         #if TAMYRFLOW_BETA
-        guard await WatchBleGate.acquire(.monitoring, waitingUpTo: 15) else {
+        guard await WatchBleGate.acquire(.deviceInfo, waitingUpTo: 15) else {
             errorMessage = L10n.Nav.watchBusy
             return
         }
-        defer { WatchBleGate.release(.monitoring) }
+        defer { WatchBleGate.release(.deviceInfo) }
         #endif
         let ok = await vm.bleService.setBuiltInDialStyle(style)
         if ok {
@@ -353,7 +353,14 @@ private struct WatchFaceStylePreview: View {
         WatchFaceStyleLook.palette(for: style)
     }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             Circle()
                 .fill(Color.black)

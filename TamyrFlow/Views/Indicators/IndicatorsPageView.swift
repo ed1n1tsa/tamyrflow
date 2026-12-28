@@ -43,7 +43,7 @@ struct IndicatorsPageView: View {
                     LazyVStack(spacing: 12) {
                         ForEach(service.cards) { card in
                             Button {
-                                router?.push(.indicator(card.kind))
+                                router?.push(.indicator(card.kind), initialPeriod: service.period == .days7 ? .week : .month)
                             } label: {
                                 IndicatorCardView(card: card)
                             }

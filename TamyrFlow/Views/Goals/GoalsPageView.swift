@@ -15,6 +15,7 @@ struct GoalsPageView: View {
 
     #if TAMYRFLOW_BETA
     @Environment(\.appRouter) private var router
+    @ObservedObject private var watchSync = WatchFullSyncService.shared
 
     init(service: GoalsService) {
         _service = StateObject(wrappedValue: service)
@@ -63,6 +64,9 @@ struct GoalsPageView: View {
         }
         .task { await service.refreshIfStale() }
         .onTabActivated(.goals) { Task { await service.refreshIfStale() } }
+        .onChange(of: watchSync.finishedAt) { _, _ in
+            if router?.tab == .goals { Task { await service.refresh() } }
+        }
         .refreshOnReturn { Task { await service.refreshIfStale() } }
         .fullScreenCover(isPresented: $showCreate) {
             CreateGoalFlowView(service: service, existing: nil) {

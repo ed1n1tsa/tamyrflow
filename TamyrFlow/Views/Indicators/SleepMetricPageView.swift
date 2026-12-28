@@ -24,6 +24,7 @@ struct SleepMetricPageView: View {
             },
             onSelectDate: { newDate in
                 date = newDate
+                router?.sleepDate = newDate
                 history.load(newDate)
             },
             onRefresh: {
@@ -37,9 +38,14 @@ struct SleepMetricPageView: View {
         )
         .onAppear {
             history.refreshFailed = false
+            if let remembered = router?.sleepDate { date = remembered }
             history.load(date)
         }
         .onChange(of: history.lastSyncedAt) { _, _ in history.load(date) }
+        .onChange(of: sync.isSyncing) { _, syncing in
+            // A timed out sync may still have stored records.
+            if !syncing { history.load(date) }
+        }
     }
 }
 #endif

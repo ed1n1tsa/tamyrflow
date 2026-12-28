@@ -188,7 +188,8 @@ final class PulseService: ObservableObject {
         overlayMode = .measure
         syncState = .loading
         #if TAMYRFLOW_BETA
-        health.prepareLiveCapture()
+        guard await health.beginUserMeasurement() else { return }
+        defer { health.endUserMeasurement() }
         #endif
         let watchdog = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 40_000_000_000)

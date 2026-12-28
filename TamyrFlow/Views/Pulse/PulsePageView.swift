@@ -168,13 +168,7 @@ struct PulsePageView: View {
         .sheet(item: $sheet) { kind in
             PulseInfoSheet(
                 kind: kind,
-                onConnectWatch: {
-#if TAMYRFLOW_BETA
-router?.push(.myWatch)
-#else
-showConnectWatch = true
-#endif
-},
+                onConnectWatch: { showConnectWatch = true },
                 onRetry: { Task { await service.syncAvailableSources() } },
                 onSupport: { openSupport() },
                 onDismiss: { sheet = nil }

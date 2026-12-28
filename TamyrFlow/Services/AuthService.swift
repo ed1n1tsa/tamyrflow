@@ -233,6 +233,9 @@ final class AuthService: ObservableObject {
         try await client.rpc("delete_own_account").execute()
         session = nil
         profile = nil
+        #if TAMYRFLOW_BETA
+        profileState = .loading
+        #endif
         try? await client.auth.signOut()
     }
 

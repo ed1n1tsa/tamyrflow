@@ -42,7 +42,7 @@ struct BackSwipeEnabler: UIViewControllerRepresentable {
         }
 
         func install() {
-            guard let found = navigationController ?? Self.find(in: parent),
+            guard let found = navigationController,
                   let gesture = found.interactivePopGestureRecognizer else { return }
             if gesture.delegate !== self {
                 navigation = found
@@ -57,13 +57,9 @@ struct BackSwipeEnabler: UIViewControllerRepresentable {
             gesture.delegate = originalDelegate
         }
 
-        private static func find(in root: UIViewController?) -> UINavigationController? {
-            guard let root else { return nil }
-            if let navigation = root as? UINavigationController { return navigation }
-            for child in root.children {
-                if let found = find(in: child) { return found }
-            }
-            return nil
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            install()
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -208,8 +204,10 @@ struct AppHeaderBackButton: View {
     @Environment(\.appRouter) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isModalScreen) private var isModal
+    @Environment(\.locale) private var appLocale
 
     var body: some View {
+        let _ = appLocale
         if isModal || router == nil {
             AppBackButton(systemImage: "xmark", label: L10n.Nav.close) { dismiss() }
         } else {
@@ -380,8 +378,10 @@ struct InlineErrorBanner: View {
     let message: String
     var retry: (() -> Void)?
     var close: (() -> Void)?
+    @Environment(\.locale) private var appLocale
 
     var body: some View {
+        let _ = appLocale
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(AppTheme.warning)

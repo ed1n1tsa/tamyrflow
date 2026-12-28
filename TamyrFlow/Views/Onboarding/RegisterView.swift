@@ -152,11 +152,7 @@ struct RegisterView: View {
     private var brandHeader: some View {
         VStack(spacing: 8) {
             HStack {
-                if let back = Optional(onHaveAccount) {
-                    AppBackButton(action: back)
-                } else {
-                    Color.clear.frame(width: 44, height: 44)
-                }
+                AppBackButton(action: onHaveAccount)
                 Spacer()
                 LanguagePickerView()
             }

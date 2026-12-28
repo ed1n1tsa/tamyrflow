@@ -20,6 +20,7 @@ struct PasswordRecoveryView: View {
     @State private var resendAt: Date?
     @State private var didStart = false
     @State private var confirmCancel = false
+    @State private var isFinishing = false
     @FocusState private var focus: Field?
 
     private enum Field { case email, code, password, confirmation }
@@ -48,6 +49,7 @@ struct PasswordRecoveryView: View {
                 HStack {
                     if flow.step != .done {
                         AppBackButton { goBack() }
+                            .disabled(auth.isBusy)
                     }
                     Spacer()
                 }
@@ -147,10 +149,11 @@ struct PasswordRecoveryView: View {
                 .foregroundStyle(ProfileTheme.connected)
                 .accessibilityHidden(true)
             title(L10n.Nav.passwordSaved)
-            primary(L10n.Nav.continueAction, enabled: true) {
+            primary(L10n.Nav.continueAction, enabled: !isFinishing) {
+                isFinishing = true
                 Task {
-                    await auth.finishPasswordRecovery()
                     onFinish()
+                    await auth.finishPasswordRecovery()
                 }
             }
         }
@@ -228,6 +231,7 @@ struct PasswordRecoveryView: View {
     // MARK: - Actions
 
     private func goBack() {
+        guard !auth.isBusy else { return }
         focus = nil
         error = nil
         if flow.cancelSignsOut {

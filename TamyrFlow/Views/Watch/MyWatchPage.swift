@@ -90,7 +90,7 @@ struct MyWatchPage: View {
             if isConnected {
                 // Battery only — do not start Veepoo daily dump here (crashes some bands).
                 #if TAMYRFLOW_BETA
-                if !WatchBleGate.isBusy { Task { await vm.bleService.readBatteryAsync() } }
+                readBatteryWhenFree()
                 #else
                 Task { await vm.bleService.readBatteryAsync() }
                 #endif
@@ -100,7 +100,7 @@ struct MyWatchPage: View {
             if on {
                 refreshSyncLabel()
                 #if TAMYRFLOW_BETA
-                if !WatchBleGate.isBusy { Task { await vm.bleService.readBatteryAsync() } }
+                readBatteryWhenFree()
                 #else
                 Task { await vm.bleService.readBatteryAsync() }
                 #endif
@@ -143,6 +143,13 @@ struct MyWatchPage: View {
     }
 
     #if TAMYRFLOW_BETA
+    private func readBatteryWhenFree() {
+        // Only checks the gate: holding it could make an automatic sync skip its turn.
+        guard !vm.healthService.isExclusiveMeasuring, !WatchBleGate.isBusy else { return }
+        let ble = vm.bleService
+        Task { await ble.readBatteryAsync() }
+    }
+
     private var autoConnectBinding: Binding<Bool> {
         Binding(
             get: { vm.bleService.autoConnectEnabled },
@@ -529,7 +536,11 @@ showPulse = true
 
     private func refreshSyncLabel() {
         let f = DateFormatter()
+        #if TAMYRFLOW_BETA
+        f.locale = Locale(identifier: LanguageStoreBootstrap.code)
+        #else
         f.locale = Locale(identifier: LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru")
+        #endif
         f.dateFormat = "HH:mm"
         if isConnected {
             lastSyncText = String(format: L10n.Watch.todayTime, f.string(from: Date()))

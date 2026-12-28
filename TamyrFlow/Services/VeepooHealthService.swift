@@ -240,12 +240,30 @@ final class VeepooHealthService: ObservableObject {
 
     func cancelLiveCapture() {
         isLiveCaptureCancelled = true
+        liveCaptureCancels += 1
         stopLiveCapture?()
         stopLiveCapture = nil
     }
 
-    func prepareLiveCapture() {
+    /// A cancelled test may still be winding down. The next one waits for it, so the two never overlap.
+    private var runningUserMeasurements = 0
+
+    private var liveCaptureCancels = 0
+
+    /// False when the user cancelled while this measurement was waiting.
+    func beginUserMeasurement() async -> Bool {
+        let cancels = liveCaptureCancels
+        while runningUserMeasurements > 0 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard cancels == liveCaptureCancels else { return false }
+        runningUserMeasurements += 1
         isLiveCaptureCancelled = false
+        return true
+    }
+
+    func endUserMeasurement() {
+        runningUserMeasurements = max(0, runningUserMeasurements - 1)
     }
     #endif
 

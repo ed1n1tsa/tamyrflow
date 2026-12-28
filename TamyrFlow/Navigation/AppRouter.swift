@@ -38,6 +38,8 @@ final class AppRouter: ObservableObject {
     private var pulseServices: [AppTab: PulseService] = [:]
     private var metricServices: [AppTab: [AppRoute.MetricRoute: VitalMetricService]] = [:]
     private var periods = ScreenMemory<PulsePeriod>()
+    /// Day last shown on the sleep screen during this session.
+    var sleepDate: Date?
     private var leaveGuards: [AppTab: (route: AppRoute, ask: () -> Void)] = [:]
 
     var tab: MainTab { MainTab(state.tab) }
@@ -68,8 +70,7 @@ final class AppRouter: ObservableObject {
     }
 
     func push(_ route: AppRoute) {
-        if let guardItem = leaveGuards[state.tab], state.path(state.tab).last == guardItem.route,
-           state.path(state.tab).contains(route) {
+        if let guardItem = leaveGuards[state.tab], state.path(state.tab).last == guardItem.route {
             guardItem.ask()
             return
         }
@@ -100,6 +101,7 @@ final class AppRouter: ObservableObject {
     func reset() {
         leaveGuards = [:]
         periods.clear()
+        sleepDate = nil
         update { $0.reset() }
     }
 
@@ -122,6 +124,18 @@ final class AppRouter: ObservableObject {
     }
 
     // MARK: - Detail services
+
+    /// Opens a metric. The first time it starts with the period chosen on the list it came from.
+    func push(_ route: AppRoute, initialPeriod period: PulsePeriod) {
+        let key: String?
+        switch route {
+        case .pulse: key = "pulse"
+        case .metric(let metric): key = metric.rawValue
+        default: key = nil
+        }
+        if let key, periods[key] == nil { periods[key] = period }
+        push(route)
+    }
 
     func pulseService(in tab: MainTab, make: () -> PulseService) -> PulseService {
         if let service = pulseServices[tab.appTab] { return service }

@@ -10,6 +10,9 @@ enum WatchBleGate {
         case sleepSync = "sleep_sync"
         case manualStoreCheck = "manual_store_check"
         case monitoring
+        #if TAMYRFLOW_BETA
+        case deviceInfo = "device_info"
+        #endif
     }
 
     private(set) static var owner: Owner?

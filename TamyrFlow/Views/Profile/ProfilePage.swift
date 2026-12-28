@@ -129,6 +129,7 @@ struct ProfilePage: View {
         }
         .task {
             await goalsService.refreshIfStale()
+            await auth.refreshProfile()
         }
         .onChange(of: selectedTab) { _, tab in
             if tab == .profile {
