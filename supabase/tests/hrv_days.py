@@ -1,5 +1,6 @@
 """Run as a local PostgreSQL administrator with anon/authenticated roles. No Supabase credentials."""
 import json
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -42,7 +43,10 @@ def check():
         insert into public.profiles values ('{a}'), ('{b}');
     """)
     migration = Path(__file__).parents[1] / "migrations/20261228140000_hrv_days.sql"
+    checks = re.findall(r"```sql(.*?)```", (migration.parents[1] / "HRV.md").read_text(), re.S)
+    assert sql(checks[0]).endswith("||")
     sql(migration.read_text())
+    assert sql(checks[1]) == "t|t|t|t|t|t"
     times = list(range(0, 86400, 600))
     full = day(times, [50] * 144)
     assert sql(merge(full), a) == "144"
@@ -80,6 +84,7 @@ def check():
         select sample_count, min_ms, max_ms, avg_ms, seconds_utc[1:3], values_ms[1:3]
         from hrv_days where day='2026-01-01'
     """, a) == "146|30|70|50|{0,5,6}|{50,30,70}"
+    assert sql(checks[2], a).endswith("|0")
     sql(f"delete from profiles where id='{a}'")
     assert sql("select count(*) from hrv_days", a) == "0"
     assert sql("select count(*) from hrv_days", b) == "1"
