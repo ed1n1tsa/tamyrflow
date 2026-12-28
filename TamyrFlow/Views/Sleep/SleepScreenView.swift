@@ -212,7 +212,7 @@ struct SleepScreenView: View {
         if let start = item.start, let end = item.end {
             return "\(SleepFormat.clock(start)) – \(SleepFormat.clock(end))"
         }
-        return item.totalMinutes.map(SleepFormat.duration) ?? L10n.SleepScreen.noValue
+        return item.totalMinutes.map { SleepFormat.duration($0) } ?? L10n.SleepScreen.noValue
     }
 
     // MARK: - Summary
@@ -229,7 +229,7 @@ struct SleepScreenView: View {
                 Text(L10n.SleepScreen.duration)
                     .font(AppFont.interBold(13))
                     .foregroundStyle(ProfileTheme.muted)
-                Text(session.totalMinutes.map(SleepFormat.duration) ?? L10n.SleepScreen.noValue)
+                Text(session.totalMinutes.map { SleepFormat.duration($0) } ?? L10n.SleepScreen.noValue)
                     .font(AppFont.interBold(36))
                     .foregroundStyle(.white)
                     .minimumScaleFactor(0.6)
@@ -256,7 +256,7 @@ struct SleepScreenView: View {
                     .foregroundStyle(ProfileTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(time.map(SleepFormat.clock) ?? L10n.SleepScreen.noValue)
+            Text(time.map { SleepFormat.clock($0) } ?? L10n.SleepScreen.noValue)
                 .font(AppFont.interBold(time == nil ? 14 : 22))
                 .foregroundStyle(.white)
                 .monospacedDigit()
