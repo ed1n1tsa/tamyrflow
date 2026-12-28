@@ -5,7 +5,14 @@ struct WelcomeStartView: View {
     @EnvironmentObject private var language: LanguageStore
     var onStart: () -> Void
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             OnboardingBackgroundView(blurred: false)
 

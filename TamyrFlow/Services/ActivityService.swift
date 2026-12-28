@@ -31,7 +31,25 @@ final class ActivityService: ObservableObject {
 
     // MARK: - Load
 
+    #if TAMYRFLOW_BETA
+    private var throttle = RefreshThrottle(interval: 30)
+    private var day = DayAnchor()
+
+    func refreshIfStale() async {
+        if let today = day.advance(selectedDate) {
+            selectedDate = today
+            await refresh()
+            return
+        }
+        guard !isLoading, throttle.shouldRun() else { return }
+        await refresh()
+    }
+    #endif
+
     func refresh() async {
+        #if TAMYRFLOW_BETA
+        _ = throttle.shouldRun(force: true)
+        #endif
         guard let uid = auth.session?.user.id else {
             clear()
             return
@@ -48,6 +66,10 @@ final class ActivityService: ObservableObject {
             try await loadAchievements(userId: uid)
             await evaluateAchievements(userId: uid)
         } catch {
+            #if TAMYRFLOW_BETA
+            if RequestCancellation.isCancellation(error) { return }
+            print("[Activity] load failed: \(error)")
+            #endif
             lastError = error.localizedDescription
         }
     }

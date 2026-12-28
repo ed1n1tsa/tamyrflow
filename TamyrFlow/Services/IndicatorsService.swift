@@ -62,23 +62,106 @@ final class IndicatorsService: ObservableObject {
         await refresh()
     }
 
+    #if TAMYRFLOW_BETA
+    private var requests = LatestRequest()
+    private var throttle = RefreshThrottle(interval: 30)
+    private var day = DayAnchor()
+    private var runningRange: (IndicatorsPeriod, Date)?
+
+    func refreshIfStale() async {
+        if let today = day.advance(rangeEnd) {
+            rangeEnd = today
+            await refresh()
+            return
+        }
+        guard throttle.shouldRun() else { return }
+        await refresh()
+    }
+
+    func refreshIfDayChanged() async {
+        guard let today = day.advance(rangeEnd) else { return }
+        rangeEnd = today
+        await refresh()
+    }
+
+    /// The same range joins a running request. Another range replaces it, and the older answer is dropped.
     func refresh() async {
-        #if TAMYRFLOW_BETA
-        if let refreshTask {
+        _ = throttle.shouldRun(force: true)
+        if let refreshTask, let runningRange, runningRange.0 == period, runningRange.1 == rangeEnd {
             await refreshTask.value
             return
         }
-        let task = Task { await self.performRefresh() }
+        refreshTask?.cancel()
+        let token = requests.begin()
+        runningRange = (period, rangeEnd)
+        let task = Task { await self.performRefresh(token: token) }
         refreshTask = task
         await task.value
-        if refreshTask == task {
+        if requests.isCurrent(token) {
             refreshTask = nil
+            runningRange = nil
         }
-        #else
-        await performRefresh()
-        #endif
     }
 
+    private func performRefresh(token: Int) async {
+        guard let uid = auth.session?.user.id else {
+            cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
+            return
+        }
+        isLoading = true
+        lastError = nil
+        defer { if requests.isCurrent(token) { isLoading = false } }
+
+        let cal = Calendar.current
+        let start = rangeStart
+        let end = rangeEnd
+        let endExclusive = cal.date(byAdding: .day, value: 1, to: end) ?? end.addingTimeInterval(86_400)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        struct Row: Decodable {
+            let metric: String
+            let value: Double
+            let value_secondary: Double?
+            let recorded_at: String
+        }
+
+        do {
+            let newestFirst: [Row] = try await PagedQuery.rows { first, last in
+                let response: PostgrestResponse<[Row]> = try await auth.client
+                    .from("measurements")
+                    .select("metric,value,value_secondary,recorded_at")
+                    .eq("user_id", value: uid.uuidString)
+                    .gte("recorded_at", value: iso.string(from: start))
+                    .lt("recorded_at", value: iso.string(from: endExclusive))
+                    .order("recorded_at", ascending: false)
+                    .order("id", ascending: false)
+                    .range(from: first, to: last)
+                    .execute()
+                return response.value
+            }
+            guard requests.isCurrent(token) else { return }
+            let parsed: [(metric: String, value: Double, value_secondary: Double?, recorded_at: Date)] = newestFirst.reversed().compactMap { row in
+                guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
+                return (row.metric, row.value, row.value_secondary, date)
+            }
+            cards = IndicatorKind.firstReleaseCases.map { kind in
+                buildCard(kind: kind, rows: parsed.filter { $0.metric == kind.metricKey }, start: start, end: end)
+            }
+            saveCards(userID: uid)
+        } catch {
+            guard requests.isCurrent(token), !RequestCancellation.isCancellation(error) else { return }
+            print("[Indicators] load failed: \(error)")
+            lastError = error.localizedDescription
+        }
+    }
+    #else
+    func refresh() async {
+        await performRefresh()
+    }
+    #endif
+
+    #if !TAMYRFLOW_BETA
     private func performRefresh() async {
         guard let uid = auth.session?.user.id else {
             cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
@@ -155,6 +238,7 @@ final class IndicatorsService: ObservableObject {
             #endif
         }
     }
+    #endif
 
     // MARK: - Builders
 

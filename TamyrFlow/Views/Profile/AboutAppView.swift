@@ -4,6 +4,13 @@ import SwiftUI
 struct AboutAppView: View {
     @EnvironmentObject private var language: LanguageStore
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
     @Environment(\.openURL) private var openURL
 
     private var versionLabel: String {
@@ -13,6 +20,9 @@ struct AboutAppView: View {
     }
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -36,13 +46,18 @@ struct AboutAppView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
     }
 
     // MARK: - Chrome
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -50,6 +65,7 @@ struct AboutAppView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
 
             Spacer()
 
@@ -59,7 +75,7 @@ struct AboutAppView: View {
 
             Spacer()
 
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 

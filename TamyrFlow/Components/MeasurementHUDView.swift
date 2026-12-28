@@ -7,6 +7,9 @@ struct MeasurementHUDView: View {
 
     @State private var shimmerPhase: CGFloat = 0
     @State private var pulse = false
+    #if TAMYRFLOW_BETA
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #endif
 
     var body: some View {
         ZStack {
@@ -33,6 +36,9 @@ struct MeasurementHUDView: View {
             .zIndex(10)
         }
         .onAppear {
+            #if TAMYRFLOW_BETA
+            guard !reduceMotion else { return }
+            #endif
             if state.kind == .heart {
                 withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
                     pulse = true

@@ -16,11 +16,25 @@ struct PulsePageView: View {
     @State private var showAboutSupport = false
     @State private var toast: String?
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+    @State private var afterSheet: AppRoute?
+    @State private var isOverlayCollapsed = false
+    @State private var confirmLeave = false
+
+    init(service: PulseService) {
+        _service = StateObject(wrappedValue: service)
+    }
+    #endif
+
     init(auth: AuthService, health: VeepooHealthService, ble: BleService) {
         _service = StateObject(wrappedValue: PulseService(auth: auth, health: health, ble: ble))
     }
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             GoalsBackgroundView()
 
@@ -49,11 +63,28 @@ struct PulsePageView: View {
                 }
                 // Swallow pull-to-refresh so Home's refreshable doesn't fire here
                 // and flash a sync/measure overlay on swipe-down.
+                #if TAMYRFLOW_BETA
+                .refreshable { await service.refresh() }
+                #else
                 .refreshable { }
+                #endif
             }
 
             if case .loading = service.syncState {
+                #if TAMYRFLOW_BETA
+                if isOverlayCollapsed {
+                    VStack {
+                        Spacer()
+                        MeasurementStatusPill(title: service.overlayMode == .measure ? L10n.Pulse.measuringTitle : L10n.Pulse.syncingTitle) {
+                            AppMotion.run { isOverlayCollapsed = false }
+                        }
+                    }
+                } else {
+                    syncOverlay
+                }
+                #else
                 syncOverlay
+                #endif
             }
 
             if let toast {
@@ -91,7 +122,43 @@ struct PulsePageView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
+        #if TAMYRFLOW_BETA
+        .task { await service.refreshIfStale() }
+        .refreshOnReturn { Task { await service.refreshIfStale() } }
+        .autoHide($toast)
+        .onChange(of: service.syncState) { _, state in
+            if state != .loading {
+                isOverlayCollapsed = false
+                confirmLeave = false
+            }
+            handleSyncState(state)
+        }
+        .leaveGuard(.pulse, isActive: service.isMeasuring) { confirmLeave = true }
+        .measurementLeaveConfirmation(isPresented: $confirmLeave) {
+            service.cancelMeasurement()
+            router?.popWithoutAsking()
+        }
+        .sheet(item: $sheet, onDismiss: {
+            if let route = afterSheet {
+                afterSheet = nil
+                router?.push(route)
+            }
+        }) { kind in
+            PulseInfoSheet(
+                kind: kind,
+                onConnectWatch: { afterSheet = .myWatch },
+                onRetry: { Task { await service.syncAvailableSources() } },
+                onSupport: { afterSheet = .support },
+                onDismiss: { sheet = nil }
+            )
+        }
+        .fullScreenCover(isPresented: $showFullscreenChart) {
+            PulseFullscreenChartView(service: service)
+        }
+        #else
         .task {
             await service.refresh()
         }
@@ -101,7 +168,13 @@ struct PulsePageView: View {
         .sheet(item: $sheet) { kind in
             PulseInfoSheet(
                 kind: kind,
-                onConnectWatch: { showConnectWatch = true },
+                onConnectWatch: {
+#if TAMYRFLOW_BETA
+router?.push(.myWatch)
+#else
+showConnectWatch = true
+#endif
+},
                 onRetry: { Task { await service.syncAvailableSources() } },
                 onSupport: { openSupport() },
                 onDismiss: { sheet = nil }
@@ -119,12 +192,16 @@ struct PulsePageView: View {
         .navigationDestination(isPresented: $showAboutSupport) {
             AboutAppView()
         }
+        #endif
     }
 
     // MARK: - Top
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -132,6 +209,7 @@ struct PulsePageView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
 
             Spacer()
             Text(L10n.Pulse.title)
@@ -146,6 +224,10 @@ struct PulsePageView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #if TAMYRFLOW_BETA
+            .tapTarget()
+            .accessibilityLabel(L10n.Pulse.sheetAboutTitle)
+            #endif
         }
     }
 
@@ -305,7 +387,13 @@ struct PulsePageView: View {
                 .disabled(service.syncState == .loading)
                 .opacity(service.syncState == .loading ? 0.7 : 1)
             } else {
-                Button { showConnectWatch = true } label: {
+                Button {
+#if TAMYRFLOW_BETA
+router?.push(.myWatch)
+#else
+showConnectWatch = true
+#endif
+} label: {
                     Text(L10n.Pulse.connectWatch)
                         .font(AppFont.interBold(14))
                         .foregroundStyle(.white)
@@ -367,6 +455,10 @@ struct PulsePageView: View {
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
+                #if TAMYRFLOW_BETA
+                .tapTarget()
+                .accessibilityLabel(L10n.Nav.expandChart)
+                #endif
             }
 
             PulseChartView(
@@ -476,7 +568,13 @@ struct PulsePageView: View {
                     .font(AppFont.interBold(16))
                     .foregroundStyle(.white)
                 Spacer()
-                Button { showHistory = true } label: {
+                Button {
+#if TAMYRFLOW_BETA
+router?.push(.pulseHistory)
+#else
+showHistory = true
+#endif
+} label: {
                     HStack(spacing: 4) {
                         Text(L10n.Pulse.seeAll)
                             .font(AppFont.interBold(13))
@@ -583,7 +681,13 @@ struct PulsePageView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Button { showConnectWatch = true } label: {
+            Button {
+#if TAMYRFLOW_BETA
+router?.push(.myWatch)
+#else
+showConnectWatch = true
+#endif
+} label: {
                 Text(L10n.Pulse.connectWatch)
                     .font(AppFont.interBold(15))
                     .foregroundStyle(.white)
@@ -627,6 +731,13 @@ struct PulsePageView: View {
                     .foregroundStyle(ProfileTheme.muted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
+                #if TAMYRFLOW_BETA
+                MeasurementOverlayActions(
+                    isMeasuring: service.isMeasuring,
+                    collapse: { AppMotion.run { isOverlayCollapsed = true } },
+                    cancel: { service.cancelMeasurement() }
+                )
+                #else
                 Button {
                     // Soft escape if something blocks sync completion.
                     service.cancelSyncOverlay()
@@ -637,6 +748,7 @@ struct PulsePageView: View {
                         .padding(.top, 4)
                 }
                 .buttonStyle(.plain)
+                #endif
             }
             .padding(24)
             .background(

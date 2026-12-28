@@ -64,6 +64,13 @@ final class BluetoothViewModel: ObservableObject {
             .store(in: &cancellables)
 
         // RootTabView reads `vm.healthService.*` — without forwarding, overlay/buttons won’t refresh when only health/ BLE publish.
+        #if TAMYRFLOW_BETA
+        // Many updates arrive together during a sync. One redraw per frame is enough.
+        Publishers.Merge3(healthService.objectWillChange, resolvedBleService.objectWillChange, WatchFullSyncService.shared.objectWillChange)
+            .throttle(for: .milliseconds(50), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        #else
         healthService.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -79,6 +86,7 @@ final class BluetoothViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        #endif
         #endif
 
         // During «Измерить» pause step poll so the band is free (client DeviceBusy fix).

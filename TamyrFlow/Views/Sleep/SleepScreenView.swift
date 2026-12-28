@@ -25,7 +25,14 @@ struct SleepScreenView: View {
         SleepPresentation.day(date, offset: 1) > SleepPresentation.day(date)
     }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         VStack(spacing: 0) {
             header
                 .padding(.horizontal, ProfileTheme.contentInset)
@@ -173,6 +180,9 @@ struct SleepScreenView: View {
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            #if TAMYRFLOW_BETA
+            .tapTarget()
+            #endif
             .disabled(isSyncing)
             .accessibilityLabel(L10n.SleepScreen.refresh)
         }

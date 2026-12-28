@@ -3,9 +3,19 @@ import SwiftUI
 struct SupportPageView: View {
     @EnvironmentObject private var language: LanguageStore
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -35,11 +45,16 @@ struct SupportPageView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
     }
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -47,12 +62,13 @@ struct SupportPageView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
             Spacer()
             Text(L10n.Support.title)
                 .font(AppFont.interBold(17))
                 .foregroundStyle(.white)
             Spacer()
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 

@@ -97,25 +97,30 @@ final class WatchMonitoringService: ObservableObject {
 
     /// Takes the state the SDK already holds. Safe during any other transfer.
     func refreshKnownState() {
-        guard let model else {
-            configRead = .notConnected
-            models = []
-            return
-        }
+        let known = knownSnapshot()
+        if model == nil { models = [] }
+        if wearDetection != known.wear { wearDetection = known.wear }
+        if settings != known.settings { settings = known.settings }
+        if configRead != known.read { configRead = known.read }
+    }
+
+    /// Reads the SDK state without changing anything published.
+    private func knownSnapshot() -> (wear: SwitchState, settings: [Setting], read: ConfigRead) {
+        guard let model else { return (wearDetection, settings, .notConnected) }
+        let wear: SwitchState
         switch model.wearMonitoringState {
-        case 0: wearDetection = .unsupported
-        case 1: wearDetection = .enabled
-        case 2: wearDetection = .disabled
-        default: wearDetection = .unknown
+        case 0: wear = .unsupported
+        case 1: wear = .enabled
+        case 2: wear = .disabled
+        default: wear = .unknown
         }
         if usesMonitorList {
-            if !models.isEmpty { settings = Metric.allCases.map(monitorSetting) }
-            return
+            return (wear, models.isEmpty ? settings : Metric.allCases.map(monitorSetting), configRead)
         }
-        settings = Metric.allCases.map { metric in
+        let list = Metric.allCases.map { metric in
             Setting(metric: metric, state: knownState(metric, model: model), isEditable: metric.switchType != nil)
         }
-        configRead = model.deviceSwitchData == nil ? .notRead : .switchPackets
+        return (wear, list, model.deviceSwitchData == nil ? .notRead : .switchPackets)
     }
 
     /// Also asks the watch for the monitor list when it has one.
@@ -335,13 +340,13 @@ final class WatchMonitoringService: ObservableObject {
     // MARK: - Report
 
     func reportLines() -> [String] {
-        refreshKnownState()
+        let known = knownSnapshot()
         var lines = ["autoMonitoring:"]
-        lines.append("configRead=\(configRead.rawValue) autoMonitSwitchType=\(model.map { "\($0.autoMonitSwitchType)" } ?? "unknown") wearDetection=\(wearDetection.rawValue)")
+        lines.append("configRead=\(known.read.rawValue) autoMonitSwitchType=\(model.map { "\($0.autoMonitSwitchType)" } ?? "unknown") wearDetection=\(known.wear.rawValue)")
         if let model {
             lines.append("switchPackets first=\(model.deviceSwitchData == nil ? "missing" : "received") second=\(model.deviceSwitchTwoData == nil ? "missing" : "received") ppgSwitch=\(packetState(17, model: model).rawValue) hrvSwitch=\(packetState(13, model: model).rawValue) oxygenAutoRaw=\(model.oxygenAutoDetectType)")
         }
-        for setting in settings {
+        for setting in known.settings {
             let interval = setting.intervalMinutes.map { "\($0)" } ?? (usesMonitorList ? "unknown" : "unsupported")
             lines.append("\(setting.metric.rawValue) state=\(setting.state.rawValue) editable=\(setting.isEditable ? "yes" : "no") intervalMin=\(interval) schedule=\(setting.schedule ?? (usesMonitorList ? "unknown" : "unsupported"))")
         }

@@ -6,7 +6,14 @@ struct WatchMonitoringCard: View {
     @EnvironmentObject private var vm: BluetoothViewModel
     @ObservedObject private var monitoring = WatchMonitoringService.shared
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         VStack(alignment: .leading, spacing: 0) {
             Text(L10n.Monitoring.intro)
                 .font(AppFont.interBold(12))

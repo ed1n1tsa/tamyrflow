@@ -7,7 +7,14 @@ struct IndicatorCardView: View {
     private let sparkWidth: CGFloat = 96
     private let sparkHeight: CGFloat = 52
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         HStack(alignment: .center, spacing: 12) {
             iconBadge
 
@@ -213,7 +220,14 @@ private struct IndicatorSparkline: View {
     let style: Style
     var isPlaceholder: Bool = false
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         Canvas { context, size in
             guard values.count >= 2, size.width > 1, size.height > 1 else { return }
             let ink = accent.opacity(isPlaceholder ? 0.45 : 1)

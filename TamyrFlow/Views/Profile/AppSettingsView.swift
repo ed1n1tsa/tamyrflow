@@ -5,6 +5,13 @@ struct AppSettingsView: View {
     @EnvironmentObject private var vm: BluetoothViewModel
     @EnvironmentObject private var language: LanguageStore
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
 
     @State private var toast: String?
     @State private var showAppleHealth = false
@@ -15,9 +22,16 @@ struct AppSettingsView: View {
     @ObservedObject private var betaSync = BetaSleepSyncService.shared
     @ObservedObject private var fullSync = WatchFullSyncService.shared
     @ObservedObject private var manualStore = ManualStoreCheckService.shared
+    @Environment(\.appRouter) private var router
+    var focus: Focus?
+
+    enum Focus { case sync }
     #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -28,6 +42,34 @@ struct AppSettingsView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 14) {
+                        #if TAMYRFLOW_BETA
+                        if focus == .sync {
+                            sectionTitle(L10n.Watch.setSync)
+                            betaAutoSyncCard
+                            betaFullSyncCard
+                            sectionTitle(L10n.Monitoring.section)
+                            WatchMonitoringCard()
+                            sectionTitle(L10n.Settings.timeCard)
+                            timeCard
+                        } else {
+                            sectionTitle(L10n.Settings.appleHealthSection)
+                            appleHealthCard
+                            sectionTitle(L10n.Settings.languageSection)
+                            languageCard
+                            sectionTitle(L10n.Settings.devicePrefs)
+                            deviceCard
+                            sectionTitle(L10n.Settings.timeCard)
+                            timeCard
+                            sectionTitle(L10n.Monitoring.section)
+                            WatchMonitoringCard()
+                            sectionTitle(L10n.BetaTest.section)
+                            betaTestingCard
+                            betaBluetoothCard
+                            betaAutoSyncCard
+                            betaFullSyncCard
+                            betaManualStoreCard
+                        }
+                        #else
                         sectionTitle(L10n.Settings.appleHealthSection)
                         appleHealthCard
 
@@ -58,6 +100,7 @@ struct AppSettingsView: View {
                         betaFullSyncCard
                         betaManualStoreCard
                         #endif
+                        #endif
                     }
                     .padding(.horizontal, ProfileTheme.contentInset)
                     .padding(.top, 14)
@@ -82,10 +125,14 @@ struct AppSettingsView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
+        #if !TAMYRFLOW_BETA
         .navigationDestination(isPresented: $showAppleHealth) {
             AppleHealthSettingsView()
         }
+        #endif
         #if DEBUG
         .navigationDestination(isPresented: $showWatchDiagnostics) {
             WatchDiagnosticsView()
@@ -123,7 +170,7 @@ struct AppSettingsView: View {
 
     #if TAMYRFLOW_BETA
     private var betaTestingCard: some View {
-        ShareLink(item: betaSync.shareReportText()) {
+        ShareLink(item: ReportExport(kind: .sleep, ble: vm.bleService), preview: SharePreview(L10n.BetaTest.share)) {
             HStack(spacing: 12) {
                 Image(systemName: "square.and.arrow.up")
                     .foregroundStyle(ProfileTheme.accent)
@@ -242,7 +289,7 @@ struct AppSettingsView: View {
     }
 
     private var betaBluetoothCard: some View {
-        ShareLink(item: vm.bleService.bluetoothLinkReport()) {
+        ShareLink(item: ReportExport(kind: .bluetooth, ble: vm.bleService), preview: SharePreview(L10n.BetaTest.bleReport)) {
             HStack(spacing: 12) {
                 Image(systemName: "dot.radiowaves.left.and.right")
                     .foregroundStyle(ProfileTheme.accent)
@@ -267,7 +314,13 @@ struct AppSettingsView: View {
     #endif
 
     private var appleHealthCard: some View {
-        Button { showAppleHealth = true } label: {
+        Button {
+#if TAMYRFLOW_BETA
+router?.push(.appleHealth)
+#else
+showAppleHealth = true
+#endif
+} label: {
             HStack(spacing: 12) {
                 Image(systemName: "heart.text.square.fill")
                     .foregroundStyle(ProfileTheme.accent)
@@ -294,6 +347,9 @@ struct AppSettingsView: View {
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -301,12 +357,20 @@ struct AppSettingsView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
             Spacer()
+            #if TAMYRFLOW_BETA
+            Text(focus == .sync ? L10n.Watch.setSync : L10n.Settings.title)
+                .font(AppFont.interBold(17))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            #else
             Text(L10n.Settings.title)
                 .font(AppFont.interBold(17))
                 .foregroundStyle(.white)
+            #endif
             Spacer()
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 

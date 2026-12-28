@@ -13,9 +13,28 @@ struct CreateGoalFlowView: View {
     @State private var reminderDate = Calendar.current.date(from: DateComponents(hour: 9, minute: 0)) ?? Date()
 
     private let totalSteps = 4
+    #if TAMYRFLOW_BETA
+    @State private var initialDraft: GoalDraft?
+    @State private var confirmDiscard = false
+
+    private func requestClose() {
+        if let initialDraft, initialDraft != draft {
+            confirmDiscard = true
+        } else {
+            onDismiss()
+        }
+    }
+    #endif
     private var isEditing: Bool { existing != nil }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             GoalsBackgroundView()
 
@@ -26,6 +45,23 @@ struct CreateGoalFlowView: View {
                     header
                         .padding(.top, 8)
 
+                    #if TAMYRFLOW_BETA
+                    FormScroll {
+                        Group {
+                            switch step {
+                            case 1: categoryStep
+                            case 2: targetStep
+                            case 3: periodStep
+                            default: remindersStep
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .padding(.top, 20)
+                        .padding(.bottom, 12)
+                    }
+                    .id(step)
+                    .transition(.opacity)
+                    #else
                     Group {
                         switch step {
                         case 1: categoryStep
@@ -36,6 +72,7 @@ struct CreateGoalFlowView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 20)
+                    #endif
 
                     if let localError {
                         Text(localError)
@@ -59,7 +96,24 @@ struct CreateGoalFlowView: View {
                 .padding(.bottom, 8)
             }
         }
+        #if TAMYRFLOW_BETA
+        .onAppear {
+            guard initialDraft == nil else { return }
+            seedFromExisting()
+            initialDraft = draft
+        }
+        .preferredColorScheme(.dark)
+        .unsavedChangesDialog(
+            isPresented: $confirmDiscard,
+            save: isEditing ? {
+                step = totalSteps
+                Task { await goNext() }
+            } : nil,
+            discard: onDismiss
+        )
+        #else
         .onAppear(perform: seedFromExisting)
+        #endif
     }
 
     // MARK: - Header
@@ -71,6 +125,9 @@ struct CreateGoalFlowView: View {
                     .font(AppFont.interBold(22))
                     .foregroundStyle(.white)
                 Spacer()
+                #if TAMYRFLOW_BETA
+                AppBackButton(systemImage: "xmark", label: L10n.Nav.close) { requestClose() }
+                #else
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .bold))
@@ -79,6 +136,7 @@ struct CreateGoalFlowView: View {
                         .background(Circle().fill(Color.white.opacity(0.12)))
                 }
                 .buttonStyle(.plain)
+                #endif
             }
             ProfileSetupProgress(step: step, total: totalSteps)
         }
@@ -323,17 +381,29 @@ struct CreateGoalFlowView: View {
 
     private func goBack() {
         localError = nil
+        #if TAMYRFLOW_BETA
+        if step == 1 {
+            requestClose()
+        } else {
+            AppMotion.run { step -= 1 }
+        }
+        #else
         if step == 1 {
             onDismiss()
         } else {
             step -= 1
         }
+        #endif
     }
 
     private func goNext() async {
         localError = nil
         if step < totalSteps {
+            #if TAMYRFLOW_BETA
+            AppMotion.run { step += 1 }
+            #else
             step += 1
+            #endif
             return
         }
 

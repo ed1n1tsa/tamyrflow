@@ -6,38 +6,40 @@ struct SleepMetricPageView: View {
     @ObservedObject private var history = SleepHistoryStore.shared
     @ObservedObject private var watchSync = WatchFullSyncService.shared
     @EnvironmentObject private var language: LanguageStore
+    @Environment(\.appRouter) private var router
     @Environment(\.dismiss) private var dismiss
-
-    private var date: Date { SleepPresentation.day(sync.selectedDate) }
+    /// Belongs to this screen only, so the home and indicators cards keep showing the latest sleep.
+    @State private var date = SleepPresentation.day(BetaSleepSyncService.shared.homeSleep?.date ?? Date())
 
     var body: some View {
+        let _ = language.revision
         SleepScreenView(
             date: date,
             sessions: history.sessions(on: date),
             lastSyncedAt: history.lastSyncedAt,
             isSyncing: history.isRefreshing || sync.isSyncing || watchSync.isRunning,
             syncFailed: history.refreshFailed,
-            onBack: { dismiss() },
+            onBack: {
+                if let router { router.pop() } else { dismiss() }
+            },
             onSelectDate: { newDate in
-                sync.selectedDate = newDate
+                date = newDate
                 history.load(newDate)
             },
             onRefresh: {
                 // Not tied to the screen: leaving it must not cancel the read.
-                Task { await history.refresh() }
+                let shown = date
+                Task {
+                    await history.refresh()
+                    history.load(shown)
+                }
             }
         )
-        .id(language.code)
         .onAppear {
             history.refreshFailed = false
-            sync.loadSelectedDateFromDatabase()
             history.load(date)
         }
-        .onChange(of: sync.selectedDate) { _, _ in
-            sync.loadSelectedDateFromDatabase()
-            history.load(date)
-        }
-        .onChange(of: sync.snapshot) { _, _ in history.load(date) }
+        .onChange(of: history.lastSyncedAt) { _, _ in history.load(date) }
     }
 }
 #endif

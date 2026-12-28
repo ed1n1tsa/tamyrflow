@@ -4,8 +4,18 @@ struct ActivityDashboardView: View {
     @ObservedObject var service: ActivityService
     var onAdd: () -> Void
     var onOpenGoals: () -> Void
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+    #endif
+
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ScrollView(showsIndicators: false) {
             VStack(spacing: 18) {
                 stepsRing
@@ -17,7 +27,11 @@ struct ActivityDashboardView: View {
             }
             .padding(.horizontal, ProfileTheme.contentInset)
             .padding(.top, 16)
+            #if TAMYRFLOW_BETA
+            .padding(.bottom, 84)
+            #else
             .padding(.bottom, 28)
+            #endif
         }
         .overlay(alignment: .bottomTrailing) {
             Button(action: onAdd) {
@@ -28,6 +42,9 @@ struct ActivityDashboardView: View {
                     .background(Circle().fill(ProfileTheme.accent))
                     .shadow(color: ProfileTheme.accent.opacity(0.4), radius: 10, y: 2)
             }
+            #if TAMYRFLOW_BETA
+            .accessibilityLabel(L10n.Activity.addTitle)
+            #endif
             .padding(.trailing, ProfileTheme.contentInset)
             .padding(.bottom, 16)
         }
@@ -38,6 +55,9 @@ struct ActivityDashboardView: View {
             ? min(1, service.metrics.steps / service.metrics.stepsTarget) : 0
 
         return HStack {
+            #if TAMYRFLOW_BETA
+            dayArrow(-1, "chevron.left", L10n.SleepScreen.previousDay)
+            #else
             Button {
                 // Cycle metric focus later — reserved.
             } label: {
@@ -45,6 +65,7 @@ struct ActivityDashboardView: View {
                     .foregroundStyle(ProfileTheme.muted)
             }
             .buttonStyle(.plain)
+            #endif
 
             Spacer()
 
@@ -76,11 +97,15 @@ struct ActivityDashboardView: View {
 
             Spacer()
 
+            #if TAMYRFLOW_BETA
+            dayArrow(1, "chevron.right", L10n.SleepScreen.nextDay)
+            #else
             Button {} label: {
                 Image(systemName: "chevron.right")
                     .foregroundStyle(ProfileTheme.muted)
             }
             .buttonStyle(.plain)
+            #endif
         }
         .padding(.vertical, 8)
     }
@@ -226,6 +251,33 @@ struct ActivityDashboardView: View {
                 Spacer()
             }
 
+            #if TAMYRFLOW_BETA
+            ForEach(service.dayEntries.prefix(8)) { entry in
+                Button { router?.push(.activityDetail(entry.id)) } label: {
+                HStack(spacing: 12) {
+                    Image(entry.typeKey.assetName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 40, height: 40)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.title)
+                            .font(AppFont.interBold(14))
+                            .foregroundStyle(.white)
+                        Text(String(format: L10n.Activity.recentMeta, entry.durationMin, L10n.Activity.intensityTitle(entry.intensity)))
+                            .font(AppFont.interBold(12))
+                            .foregroundStyle(ProfileTheme.muted)
+                    }
+                    Spacer()
+                    Text(timeLabel(entry.startedAt))
+                        .font(AppFont.interBold(11))
+                        .foregroundStyle(ProfileTheme.muted)
+                }
+                .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            #else
             ForEach(service.dayEntries.prefix(8)) { entry in
                 HStack(spacing: 12) {
                     Image(entry.typeKey.assetName)
@@ -247,6 +299,7 @@ struct ActivityDashboardView: View {
                 }
                 .padding(.vertical, 4)
             }
+            #endif
 
             if service.dayEntries.isEmpty {
                 Text(L10n.Activity.recentEmpty)
@@ -302,6 +355,23 @@ struct ActivityDashboardView: View {
         }
     }
 
+    #if TAMYRFLOW_BETA
+    private func dayArrow(_ offset: Int, _ icon: String, _ label: String) -> some View {
+        let current = SleepPresentation.day(service.selectedDate)
+        let target = SleepPresentation.day(current, offset: offset)
+        return Button {
+            Task { await service.selectDate(target) }
+        } label: {
+            Image(systemName: icon)
+                .foregroundStyle(target == current ? ProfileTheme.muted.opacity(0.3) : ProfileTheme.muted)
+                .tapTarget()
+        }
+        .buttonStyle(.plain)
+        .disabled(target == current)
+        .accessibilityLabel(label)
+    }
+    #endif
+
     // MARK: - Helpers
 
     private func ratio(_ v: Double, _ t: Double) -> CGFloat {
@@ -330,7 +400,11 @@ struct ActivityDashboardView: View {
 
     private func timeLabel(_ date: Date) -> String {
         let f = DateFormatter()
+        #if TAMYRFLOW_BETA
+        f.locale = Locale(identifier: LanguageStoreBootstrap.code)
+        #else
         f.locale = Locale(identifier: LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru")
+        #endif
         if Calendar.current.isDateInToday(date) {
             f.dateFormat = "HH:mm"
             return String(format: L10n.Activity.todayTime, f.string(from: date))

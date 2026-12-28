@@ -14,7 +14,14 @@ struct SleepHypnogramView: View {
     private var laneHeight: CGFloat { labelHeight + barHeight + 10 }
     private var plotHeight: CGFloat { laneHeight * CGFloat(timeline.levels.count) }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         VStack(alignment: .leading, spacing: 12) {
             tooltip
             GeometryReader { geo in
@@ -115,6 +122,13 @@ struct SleepHypnogramView: View {
         }
         .clipped()
         .contentShape(Rectangle())
+        #if TAMYRFLOW_BETA
+        .overlay {
+            ChartScrubOverlay { x in
+                if let span = span(at: x, width: width) { selected = span }
+            }
+        }
+        #else
         .gesture(
             SpatialTapGesture().onEnded { value in
                 let span = span(at: value.location.x, width: width)
@@ -133,6 +147,7 @@ struct SleepHypnogramView: View {
                 }
                 .onEnded { _ in isScrubbing = false }
         )
+        #endif
     }
 
     private func span(at x: CGFloat, width: CGFloat) -> SleepSpan? {

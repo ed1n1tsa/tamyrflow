@@ -6,6 +6,13 @@ import UIKit
 struct AppleHealthSettingsView: View {
     @EnvironmentObject private var language: LanguageStore
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
@@ -15,6 +22,9 @@ struct AppleHealthSettingsView: View {
     @State private var heartRateWriteStatus = ""
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         let _ = language.revision
         ZStack {
             ProfileSetupBackground()
@@ -56,7 +66,9 @@ struct AppleHealthSettingsView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
         .task { refreshStatus() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshStatus() }
@@ -65,6 +77,9 @@ struct AppleHealthSettingsView: View {
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -72,6 +87,7 @@ struct AppleHealthSettingsView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
             Spacer()
             Text(L10n.AppleHealth.title)
                 .font(AppFont.interBold(17))
@@ -79,7 +95,7 @@ struct AppleHealthSettingsView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
             Spacer()
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 

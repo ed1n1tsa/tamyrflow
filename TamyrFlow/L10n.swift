@@ -438,6 +438,51 @@ enum L10n {
     }
 
     #if TAMYRFLOW_BETA
+    enum Nav {
+        static var acceptTerms: String { tr("nav_accept_terms") }
+        static var back: String { tr("nav_back") }
+        static var cancel: String { tr("nav_cancel") }
+        static var cancelMeasurement: String { tr("nav_cancel_measurement") }
+        static var cancelRecovery: String { tr("nav_cancel_recovery") }
+        static var cancelRecoveryTitle: String { tr("nav_cancel_recovery_title") }
+        static var close: String { tr("nav_close") }
+        static var codeExpired: String { tr("nav_code_expired") }
+        static var codePlaceholder: String { tr("nav_code_placeholder") }
+        static var collapse: String { tr("nav_collapse") }
+        static var continueAction: String { tr("nav_continue_action") }
+        static var deleteGoalTitle: String { tr("nav_delete_goal_title") }
+        static var discard: String { tr("nav_discard") }
+        static var done: String { tr("nav_done") }
+        static var expandChart: String { tr("nav_expand_chart") }
+        static var hidePassword: String { tr("nav_hide_password") }
+        static var keepEditing: String { tr("nav_keep_editing") }
+        static var keepMeasuring: String { tr("nav_keep_measuring") }
+        static var leaveMeasurementBody: String { tr("nav_leave_measurement_body") }
+        static var leaveMeasurementTitle: String { tr("nav_leave_measurement_title") }
+        static var more: String { tr("nav_more") }
+        static var networkError: String { tr("nav_network_error") }
+        static var notificationsSub: String { tr("nav_notifications_sub") }
+        static var passwordHint: String { tr("nav_password_hint") }
+        static var passwordSaved: String { tr("nav_password_saved") }
+        static var profileErrorBody: String { tr("nav_profile_error_body") }
+        static var profileErrorTitle: String { tr("nav_profile_error_title") }
+        static var recoveryEmailHint: String { tr("nav_recovery_email_hint") }
+        static var retry: String { tr("nav_retry") }
+        static var save: String { tr("nav_save") }
+        static var searchAgain: String { tr("nav_search_again") }
+        static var searchHelp: String { tr("nav_search_help") }
+        static var secondsFormat: String { tr("nav_seconds_format") }
+        static var sendCode: String { tr("nav_send_code") }
+        static var showPassword: String { tr("nav_show_password") }
+        static var stopAndLeave: String { tr("nav_stop_and_leave") }
+        static var tooManyRequests: String { tr("nav_too_many_requests") }
+        static var unsavedBody: String { tr("nav_unsaved_body") }
+        static var unsavedTitle: String { tr("nav_unsaved_title") }
+        static var watchBusy: String { tr("nav_watch_busy") }
+    }
+    #endif
+
+    #if TAMYRFLOW_BETA
     enum Monitoring {
         static var section: String { tr("monitoring_section") }
         static var intro: String { tr("monitoring_intro") }

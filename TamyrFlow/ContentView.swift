@@ -37,6 +37,81 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: language.revision)
     }
 
+    #if TAMYRFLOW_BETA
+    @ViewBuilder
+    private var appRoot: some View {
+        let screen = auth.rootScreen
+        ZStack {
+            switch screen {
+            case .loading:
+                Color("SplashNavy").ignoresSafeArea()
+            case .signedOut, .passwordRecovery:
+                OnboardingFlowView {
+                    OnboardingStorage.markCompleted()
+                }
+                .transition(.opacity)
+            case .profileError:
+                ProfileLoadErrorView()
+                    .transition(.opacity)
+            case .profileSetup:
+                ProfileSetupFlowView(
+                    onFinished: {},
+                    onCancelToAuth: {
+                        Task { await auth.signOut() }
+                    }
+                )
+                .transition(.opacity)
+            case .app:
+                ZStack {
+                    TFScreenBackground()
+                    BetaRootTabView(auth: auth)
+                        .id(auth.session?.user.id)
+                        .environmentObject(vm)
+                }
+                .preferredColorScheme(.dark)
+                .tint(AppTheme.accent)
+                .task {
+                    vm.attachAuth(auth)
+                    vm.bleService.bindSignedInUser(auth.session?.user.id.uuidString)
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    await vm.performLaunchWatchSyncIfPossible(auth: auth)
+                    syncBandPersonalFromProfile()
+                }
+                .onAppear {
+                    vm.attachAuth(auth)
+                    vm.bleService.configureSDKIfNeeded()
+                    vm.bleService.bindSignedInUser(auth.session?.user.id.uuidString)
+                    vm.handleAppSceneActive(scenePhase == .active)
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    vm.handleAppSceneActive(phase == .active)
+                }
+                .transition(.opacity)
+            }
+        }
+        .onChange(of: auth.isBootstrapping) { _, bootstrapping in
+            guard !bootstrapping, !auth.isRecoveringPassword else { return }
+            if let userID = auth.session?.user.id.uuidString {
+                vm.bleService.bindSignedInUser(userID)
+            } else {
+                vm.bleService.handleSignedOut()
+            }
+        }
+        .onChange(of: auth.session?.user.id) { old, userID in
+            guard !auth.isBootstrapping else { return }
+            if old != nil, old != userID {
+                AccountCleanup.clearUserState()
+            }
+            guard !auth.isRecoveringPassword else { return }
+            if let userID {
+                vm.bleService.bindSignedInUser(userID.uuidString)
+            } else {
+                vm.bleService.handleSignedOut()
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: screen)
+    }
+    #else
     @ViewBuilder
     private var appRoot: some View {
         ZStack {
@@ -66,9 +141,6 @@ struct ContentView: View {
                 .tint(AppTheme.accent)
                 .task {
                     vm.attachAuth(auth)
-                    #if TAMYRFLOW_BETA
-                    vm.bleService.bindSignedInUser(auth.session?.user.id.uuidString)
-                    #endif
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     await vm.performLaunchWatchSyncIfPossible(auth: auth)
                     syncBandPersonalFromProfile()
@@ -76,9 +148,6 @@ struct ContentView: View {
                 .onAppear {
                     vm.attachAuth(auth)
                     vm.bleService.configureSDKIfNeeded()
-                    #if TAMYRFLOW_BETA
-                    vm.bleService.bindSignedInUser(auth.session?.user.id.uuidString)
-                    #endif
                     vm.handleAppSceneActive(scenePhase == .active)
                 }
                 .onChange(of: scenePhase) { _, phase in
@@ -88,28 +157,11 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
-        #if TAMYRFLOW_BETA
-        .onChange(of: auth.isBootstrapping) { _, bootstrapping in
-            guard !bootstrapping else { return }
-            if let userID = auth.session?.user.id.uuidString {
-                vm.bleService.bindSignedInUser(userID)
-            } else {
-                vm.bleService.handleSignedOut()
-            }
-        }
-        .onChange(of: auth.session?.user.id) { _, userID in
-            guard !auth.isBootstrapping else { return }
-            if let userID {
-                vm.bleService.bindSignedInUser(userID.uuidString)
-            } else {
-                vm.bleService.handleSignedOut()
-            }
-        }
-        #endif
         .animation(.easeInOut(duration: 0.3), value: auth.isAuthenticated)
         .animation(.easeInOut(duration: 0.3), value: auth.needsProfileSetup)
         .animation(.easeInOut(duration: 0.3), value: auth.isBootstrapping)
     }
+    #endif
 
     private func syncBandPersonalFromProfile() {
         guard let p = auth.profile else { return }

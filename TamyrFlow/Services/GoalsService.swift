@@ -37,7 +37,19 @@ final class GoalsService: ObservableObject {
 
     // MARK: - Load
 
+    #if TAMYRFLOW_BETA
+    private var throttle = RefreshThrottle(interval: 30)
+
+    func refreshIfStale() async {
+        guard !isLoading, throttle.shouldRun() else { return }
+        await refresh()
+    }
+    #endif
+
     func refresh() async {
+        #if TAMYRFLOW_BETA
+        _ = throttle.shouldRun(force: true)
+        #endif
         guard let uid = auth.session?.user.id else {
             goals = []
             progressByGoalId = [:]
@@ -215,8 +227,14 @@ final class GoalsService: ObservableObject {
                 )
             }
         } catch {
+            #if TAMYRFLOW_BETA
+            if RequestCancellation.isCancellation(error) { return }
+            print("[Goals] history failed: \(error)")
+            lastError = error.localizedDescription
+            #else
             lastError = error.localizedDescription
             historyEntries = []
+            #endif
         }
     }
 
@@ -256,6 +274,10 @@ final class GoalsService: ObservableObject {
     }
 
     private func rescheduleNotifications() async {
+        #if TAMYRFLOW_BETA
+        // Loading goals must not ask for permission by itself.
+        guard await GoalNotificationService.isAuthorized() else { return }
+        #endif
         await GoalNotificationService.rescheduleAll(
             goals: goals,
             completedCount: completedCount,

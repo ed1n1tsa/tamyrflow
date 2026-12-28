@@ -8,7 +8,14 @@ struct WatchSyncStatusView: View {
     let font: Font
     let color: Color
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         HStack(spacing: 6) {
             if sync.isRunning {
                 ProgressView().controlSize(.mini).tint(color)

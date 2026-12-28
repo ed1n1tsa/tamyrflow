@@ -13,10 +13,21 @@ struct ProfileSetupFlowView: View {
     @State private var step = 1
     @State private var draft = ProfileSetupDraft()
     @State private var showAgeSheet = false
+    #if TAMYRFLOW_BETA
+    @State private var confirmExit = false
+    @FocusState private var isNameFocused: Bool
+    #endif
 
     private let totalSteps = 5
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -24,6 +35,24 @@ struct ProfileSetupFlowView: View {
                 header
                     .padding(.top, 8)
 
+                #if TAMYRFLOW_BETA
+                FormScroll {
+                    Group {
+                        switch step {
+                        case 1: nameStep
+                        case 2: genderStep
+                        case 3: ageStep
+                        case 4: heightStep
+                        default: weightStep
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.top, 22)
+                    .padding(.bottom, 12)
+                }
+                .id(step)
+                .transition(.opacity)
+                #else
                 Group {
                     switch step {
                     case 1: nameStep
@@ -36,6 +65,7 @@ struct ProfileSetupFlowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.top, 22)
                 .id("\(language.code)-\(step)")
+                #endif
 
                 if let err = auth.lastError, step == totalSteps {
                     Text(err)
@@ -58,12 +88,26 @@ struct ProfileSetupFlowView: View {
             .padding(.horizontal, ProfileTheme.contentInset)
             .padding(.bottom, 8)
         }
+        #if TAMYRFLOW_BETA
+        .sheet(isPresented: $showAgeSheet) {
+            ValuePickerSheet(title: L10n.ProfileSetup.ageSheetTitle, values: Array(10...100), value: draft.age, unit: L10n.ProfileSetup.yearsUnit) { draft.age = $0 }
+        }
+        .keyboardDoneButton()
+        .preferredColorScheme(.dark)
+        .confirmationDialog(L10n.Profile.logoutConfirmTitle, isPresented: $confirmExit, titleVisibility: .visible) {
+            Button(L10n.Profile.logout, role: .destructive) { onCancelToAuth() }
+            Button(L10n.Nav.cancel, role: .cancel) {}
+        } message: {
+            Text(L10n.Profile.logoutConfirmBody)
+        }
+        #else
         .sheet(isPresented: $showAgeSheet) {
             ageSheet
                 .presentationDetents([.height(340)])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(ProfileTheme.page)
         }
+        #endif
         .onAppear {
             if draft.displayName.isEmpty {
                 draft.displayName = auth.profile?.displayName
@@ -113,6 +157,11 @@ struct ProfileSetupFlowView: View {
                     .frame(width: 36, height: 36)
                     .clipShape(Circle())
                 TextField("", text: $draft.displayName, prompt: Text(L10n.ProfileSetup.namePlaceholder).foregroundColor(ProfileTheme.muted))
+                    #if TAMYRFLOW_BETA
+                    .focused($isNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { isNameFocused = false }
+                    #endif
                     .font(AppFont.interBold(16))
                     .foregroundStyle(.white)
                     .textInputAutocapitalization(.words)
@@ -280,7 +329,11 @@ struct ProfileSetupFlowView: View {
     private func goBack() {
         auth.lastError = nil
         if step == 1 {
+            #if TAMYRFLOW_BETA
+            confirmExit = true
+            #else
             onCancelToAuth()
+            #endif
         } else {
             withAnimation(.easeInOut(duration: 0.22)) { step -= 1 }
         }

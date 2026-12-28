@@ -31,8 +31,22 @@ struct LegalDocumentView: View {
     let kind: LegalDocumentKind
     @EnvironmentObject private var language: LanguageStore
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
+
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         let _ = language.revision
         ZStack {
             ProfileSetupBackground()
@@ -81,6 +95,9 @@ struct LegalDocumentView: View {
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -88,6 +105,7 @@ struct LegalDocumentView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
             Spacer()
             Text(kind.title)
                 .font(AppFont.interBold(17))
@@ -95,7 +113,7 @@ struct LegalDocumentView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Spacer()
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 
@@ -218,7 +236,14 @@ struct DeferredFeatureView: View {
     let bodyText: String
     @Environment(\.dismiss) private var dismiss
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             ProfileSetupBackground()
             VStack(spacing: 0) {

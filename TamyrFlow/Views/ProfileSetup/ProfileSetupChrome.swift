@@ -1,7 +1,14 @@
 import SwiftUI
 
 struct ProfileSetupBackground: View {
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         GeometryReader { geo in
             Image("ProfileBackground")
                 .resizable()
@@ -17,7 +24,14 @@ struct ProfileSetupProgress: View {
     let step: Int // 1...5
     let total: Int
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 ForEach(1...total, id: \.self) { index in
@@ -41,7 +55,14 @@ struct ProfileSetupNavBar: View {
     var onBack: () -> Void
     var onNext: () -> Void
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         HStack(spacing: 12) {
             Button(action: onBack) {
                 HStack(spacing: 8) {
@@ -87,7 +108,14 @@ struct ProfileWheelPicker: View {
     @Binding var selection: Int
     var unit: String
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(ProfileTheme.cardFill)

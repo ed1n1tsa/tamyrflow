@@ -15,6 +15,20 @@ struct VitalMetricPageView: View {
     @State private var infoSheet = false
     @State private var errorSheetMessage: String?
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+    @State private var isOverlayCollapsed = false
+    @State private var confirmLeave = false
+    @State private var showsConnectPrompt = false
+    @State private var afterPrompt: AppRoute?
+
+    private var metricRoute: AppRoute.MetricRoute { AppRoute.MetricRoute(rawValue: service.kind.rawValue) ?? .steps }
+
+    init(service: VitalMetricService) {
+        _service = StateObject(wrappedValue: service)
+    }
+    #endif
+
     init(kind: IndicatorKind, auth: AuthService, health: VeepooHealthService, ble: BleService) {
         _service = StateObject(
             wrappedValue: VitalMetricService(kind: kind, auth: auth, health: health, ble: ble)
@@ -25,6 +39,9 @@ struct VitalMetricPageView: View {
     private var iconName: String { service.kind.iconSystemName }
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             GoalsBackgroundView()
 
@@ -51,11 +68,28 @@ struct VitalMetricPageView: View {
                     .padding(.bottom, 36)
                 }
                 // Block parent Home refreshable while this detail is open.
+                #if TAMYRFLOW_BETA
+                .refreshable { await service.refresh() }
+                #else
                 .refreshable { }
+                #endif
             }
 
             if case .loading = service.syncState {
+                #if TAMYRFLOW_BETA
+                if isOverlayCollapsed {
+                    VStack {
+                        Spacer()
+                        MeasurementStatusPill(title: service.overlayMode == .measure ? L10n.Vital.measuringTitle(for: service.kind) : L10n.Pulse.syncingTitle) {
+                            AppMotion.run { isOverlayCollapsed = false }
+                        }
+                    }
+                } else {
+                    syncOverlay
+                }
+                #else
                 syncOverlay
+                #endif
             }
 
             if let toast {
@@ -82,11 +116,43 @@ struct VitalMetricPageView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
+        #if TAMYRFLOW_BETA
+        .task { await service.refreshIfStale() }
+        .refreshOnReturn { Task { await service.refreshIfStale() } }
+        .autoHide($toast)
+        .onChange(of: service.syncState) { _, state in
+            if state != .loading {
+                isOverlayCollapsed = false
+                confirmLeave = false
+            }
+            handleSyncState(state)
+        }
+        .leaveGuard(.metric(metricRoute), isActive: service.isMeasuring) { confirmLeave = true }
+        .measurementLeaveConfirmation(isPresented: $confirmLeave) {
+            service.cancelMeasurement()
+            router?.popWithoutAsking()
+        }
+        .sheet(isPresented: $showsConnectPrompt, onDismiss: {
+            if let route = afterPrompt {
+                afterPrompt = nil
+                router?.push(route)
+            }
+        }) {
+            PulseInfoSheet(
+                kind: .howItWorks,
+                onConnectWatch: { afterPrompt = .myWatch },
+                onDismiss: { showsConnectPrompt = false }
+            )
+        }
+        #else
         .task { await service.refresh() }
         .onChange(of: service.syncState) { _, state in
             handleSyncState(state)
         }
+        #endif
         .sheet(isPresented: $infoSheet) {
             vitalInfoSheet
         }
@@ -110,6 +176,11 @@ struct VitalMetricPageView: View {
             .presentationDetents([.medium])
             .presentationBackground(Color(red: 0.04, green: 0.1, blue: 0.2))
         }
+        #if TAMYRFLOW_BETA
+        .fullScreenCover(isPresented: $showFullscreenChart) {
+            MetricFullscreenChartView(service: service, selected: $selectedPoint)
+        }
+        #else
         .fullScreenCover(isPresented: $showFullscreenChart) {
             NavigationStack {
                 VStack {
@@ -136,12 +207,16 @@ struct VitalMetricPageView: View {
         .navigationDestination(isPresented: $showConnectWatch) {
             MyWatchPage()
         }
+        #endif
     }
 
     // MARK: - Chrome
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -149,6 +224,7 @@ struct VitalMetricPageView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
 
             Spacer()
             Text(L10n.Indicators.title(for: service.kind))
@@ -163,6 +239,10 @@ struct VitalMetricPageView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #if TAMYRFLOW_BETA
+            .tapTarget()
+            .accessibilityLabel(L10n.Indicators.title(for: service.kind))
+            #endif
         }
     }
 
@@ -317,7 +397,13 @@ struct VitalMetricPageView: View {
                 .disabled(service.syncState == .loading)
                 .opacity(service.syncState == .loading ? 0.7 : 1)
             } else {
-                Button { showConnectWatch = true } label: {
+                Button {
+#if TAMYRFLOW_BETA
+router?.push(.myWatch)
+#else
+showConnectWatch = true
+#endif
+} label: {
                     Text(L10n.Pulse.connectWatch)
                         .font(AppFont.interBold(14))
                         .foregroundStyle(.white)
@@ -378,6 +464,10 @@ struct VitalMetricPageView: View {
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
+                #if TAMYRFLOW_BETA
+                .tapTarget()
+                .accessibilityLabel(L10n.Nav.expandChart)
+                #endif
             }
 
             PulseChartView(
@@ -430,7 +520,13 @@ struct VitalMetricPageView: View {
                     .font(AppFont.interBold(16))
                     .foregroundStyle(.white)
                 Spacer()
-                Button { showHistory = true } label: {
+                Button {
+#if TAMYRFLOW_BETA
+router?.push(.metricHistory(metricRoute))
+#else
+showHistory = true
+#endif
+} label: {
                     HStack(spacing: 4) {
                         Text(L10n.Pulse.seeAll)
                             .font(AppFont.interBold(13))
@@ -511,7 +607,13 @@ struct VitalMetricPageView: View {
                         .foregroundStyle(ProfileTheme.muted)
                 }
             }
-            Button { showConnectWatch = true } label: {
+            Button {
+#if TAMYRFLOW_BETA
+router?.push(.myWatch)
+#else
+showConnectWatch = true
+#endif
+} label: {
                 Text(L10n.Pulse.connectWatch)
                     .font(AppFont.interBold(15))
                     .foregroundStyle(.white)
@@ -551,12 +653,20 @@ struct VitalMetricPageView: View {
                     .foregroundStyle(ProfileTheme.muted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
+                #if TAMYRFLOW_BETA
+                MeasurementOverlayActions(
+                    isMeasuring: service.isMeasuring,
+                    collapse: { AppMotion.run { isOverlayCollapsed = true } },
+                    cancel: { service.cancelMeasurement() }
+                )
+                #else
                 Button { service.cancelSyncOverlay() } label: {
                     Text(L10n.Pulse.close)
                         .font(AppFont.interBold(13))
                         .foregroundStyle(ProfileTheme.accent)
                 }
                 .buttonStyle(.plain)
+                #endif
             }
             .padding(24)
             .background(
@@ -599,7 +709,11 @@ struct VitalMetricPageView: View {
         case .error(let message):
             errorSheetMessage = message
         case .noSource:
+            #if TAMYRFLOW_BETA
+            showsConnectPrompt = true
+            #else
             showConnectWatch = true
+            #endif
         case .noNewData, .idle, .loading:
             break
         }

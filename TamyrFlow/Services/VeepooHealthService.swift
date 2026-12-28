@@ -227,8 +227,27 @@ final class VeepooHealthService: ObservableObject {
     func withExclusiveLiveMeasure<T>(_ body: () async -> T) async -> T {
         await beginExclusiveLiveMeasure()
         defer { endExclusiveLiveMeasure() }
+        #if TAMYRFLOW_BETA
+        defer { stopLiveCapture = nil }
+        #endif
         return await body()
     }
+
+    #if TAMYRFLOW_BETA
+    /// Ends the running live test through its own finish, which sends the SDK stop command.
+    private var stopLiveCapture: (() -> Void)?
+    private(set) var isLiveCaptureCancelled = false
+
+    func cancelLiveCapture() {
+        isLiveCaptureCancelled = true
+        stopLiveCapture?()
+        stopLiveCapture = nil
+    }
+
+    func prepareLiveCapture() {
+        isLiveCaptureCancelled = false
+    }
+    #endif
 
     /// Legacy dashboard entry — never runs AllData (SDK crash). Refreshes realtime steps only.
     func readAllDailyData() {
@@ -625,6 +644,14 @@ final class VeepooHealthService: ObservableObject {
                 cont.resume(returning: value)
             }
 
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
+
             manager?.veepooSDKTestHeartStart(true) { [weak self] state, value in
                 Task { @MainActor in
                     guard let self else { return }
@@ -696,6 +723,14 @@ final class VeepooHealthService: ObservableObject {
                 }
                 cont.resume(returning: value)
             }
+
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
 
             manager?.veepooSDKTestOxygenStart(true) { [weak self] state, value in
                 Task { @MainActor in
@@ -769,6 +804,14 @@ final class VeepooHealthService: ObservableObject {
                 cont.resume(returning: value)
             }
 
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
+
             manager?.veepooSDK_temperatureTestStart(true, result: { [weak self] state, enable, progress, temp, originalTemp in
                 Task { @MainActor in
                     guard let self, self.operation == .temperatureTest else { return }
@@ -841,6 +884,14 @@ final class VeepooHealthService: ObservableObject {
                 }
                 cont.resume(returning: value)
             }
+
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
 
             manager?.veepooSDKTestBloodStart(true, testMode: 0) { [weak self] testState, testProgress, highBlood, lowBlood in
                 Task { @MainActor in

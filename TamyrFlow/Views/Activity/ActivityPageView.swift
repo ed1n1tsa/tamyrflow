@@ -17,6 +17,99 @@ struct ActivityPageView: View {
         _selectedTab = selectedTab
     }
 
+    #if TAMYRFLOW_BETA
+    @ObservedObject private var watchSync = WatchFullSyncService.shared
+
+    init(service: ActivityService, selectedTab: Binding<MainTab>) {
+        _service = StateObject(wrappedValue: service)
+        _selectedTab = selectedTab
+    }
+
+    var body: some View {
+        let _ = language.revision
+        ZStack {
+            GoalsBackgroundView()
+
+            VStack(spacing: 0) {
+                header
+                    .padding(.horizontal, ProfileTheme.contentInset)
+                    .padding(.top, 8)
+
+                weekStrip
+                    .padding(.top, 14)
+
+                if let error = service.lastError {
+                    InlineErrorBanner(message: error, retry: { Task { await service.refresh() } }, close: { service.lastError = nil })
+                        .padding(.horizontal, ProfileTheme.contentInset)
+                        .padding(.top, 10)
+                }
+
+                Group {
+                    if !didFinishInitialLoad || (service.isLoading && service.isEmptyDay) {
+                        ProgressView().tint(.white).frame(maxHeight: .infinity)
+                    } else if service.isEmptyDay {
+                        ActivityEmptyStateView(
+                            onAdd: { showAdd = true },
+                            onOpenGoals: { selectedTab = .goals },
+                            hasGoals: !service.activeGoals.isEmpty,
+                            goals: service.activeGoals
+                        )
+                    } else {
+                        ActivityDashboardView(
+                            service: service,
+                            onAdd: { showAdd = true },
+                            onOpenGoals: { selectedTab = .goals }
+                        )
+                    }
+                }
+            }
+        }
+        .task {
+            await service.refreshIfStale()
+            didFinishInitialLoad = true
+        }
+        .onTabActivated(.activity) { Task { await service.refreshIfStale() } }
+        .onChange(of: watchSync.finishedAt) { _, _ in
+            if selectedTab == .activity { Task { await service.refresh() } }
+        }
+        .refreshOnReturn { Task { await service.refreshIfStale() } }
+        .refreshable {
+            await vm.performPullToRefresh(auth: auth)
+            await service.refresh()
+            didFinishInitialLoad = true
+        }
+        .fullScreenCover(isPresented: $showAdd) {
+            AddActivityFlowView(service: service) {
+                showAdd = false
+            }
+        }
+        .sheet(isPresented: $showCalendar) {
+            NavigationStack {
+                DatePicker(
+                    "",
+                    selection: $calendarDate,
+                    in: ...Date(),
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .tint(ProfileTheme.accent)
+                .padding()
+                .navigationTitle(L10n.Activity.pickDate)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.Goals.done) {
+                            showCalendar = false
+                            Task { await service.selectDate(calendarDate) }
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .preferredColorScheme(.dark)
+        }
+    }
+    #else
     var body: some View {
         let _ = language.revision
         ZStack {
@@ -93,6 +186,7 @@ struct ActivityPageView: View {
             .preferredColorScheme(.dark)
         }
     }
+    #endif
 
     private var header: some View {
         HStack(alignment: .top) {
@@ -124,6 +218,9 @@ struct ActivityPageView: View {
                     )
             }
             .buttonStyle(.plain)
+            #if TAMYRFLOW_BETA
+            .accessibilityLabel(L10n.Activity.pickDate)
+            #endif
         }
     }
 

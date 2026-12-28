@@ -8,6 +8,10 @@ struct LoginView: View {
     var onLoggedIn: () -> Void
     var onNoAccount: () -> Void
     var onForgotPassword: (String) -> Void = { _ in }
+    #if TAMYRFLOW_BETA
+    var initialEmail = ""
+    var onBack: (() -> Void)?
+    #endif
 
     @State private var email = ""
     @State private var password = ""
@@ -15,11 +19,36 @@ struct LoginView: View {
     @State private var acceptedTerms = false
 
     private let fieldHeight: CGFloat = 54
+    #if TAMYRFLOW_BETA
+    private enum Field { case email, password }
+    @FocusState private var focus: Field?
+    #endif
+
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             authBackground
 
+            #if TAMYRFLOW_BETA
+            FormScroll {
+                formContent
+            }
+            #else
+            formContent
+            #endif
+        }
+        #if TAMYRFLOW_BETA
+        .onAppear { if email.isEmpty { email = initialEmail } }
+        #endif
+    }
+
+    private var formContent: some View {
             VStack(spacing: 0) {
                 brandHeader
                     .padding(.top, 12)
@@ -61,8 +90,13 @@ struct LoginView: View {
                     }
                     .padding(.top, 16)
 
+                    #if TAMYRFLOW_BETA
+                    AuthTermsConsentRow(accepted: $acceptedTerms)
+                        .padding(.top, 26)
+                    #else
                     termsRow
                         .padding(.top, 26)
+                    #endif
 
                     if let err = auth.lastError {
                         Text(err)
@@ -100,7 +134,6 @@ struct LoginView: View {
             }
             .padding(.horizontal, 28)
             .padding(.bottom, 12)
-        }
     }
 
     private var canSubmit: Bool {
@@ -124,6 +157,28 @@ struct LoginView: View {
         .ignoresSafeArea()
     }
 
+    #if TAMYRFLOW_BETA
+    private var brandHeader: some View {
+        VStack(spacing: 8) {
+            HStack {
+                if let back = onBack {
+                    AppBackButton(action: back)
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
+                Spacer()
+                LanguagePickerView()
+            }
+            HStack(spacing: 10) {
+                BrandLogoMark()
+                Text("TAMYR FLOW")
+                    .font(AppFont.interBold(20))
+                    .tracking(1.2)
+                    .foregroundStyle(.white)
+            }
+        }
+    }
+    #else
     private var brandHeader: some View {
         HStack(spacing: 10) {
             BrandLogoMark()
@@ -133,9 +188,16 @@ struct LoginView: View {
                 .foregroundStyle(.white)
         }
     }
+    #endif
 
     private func authField(placeholder: String, text: Binding<String>) -> some View {
         TextField("", text: text, prompt: prompt(placeholder))
+            #if TAMYRFLOW_BETA
+            .focused($focus, equals: .email)
+            .textContentType(.username)
+            .submitLabel(.next)
+            .onSubmit { focus = .password }
+            #endif
             .textInputAutocapitalization(.never)
             .keyboardType(.emailAddress)
             .autocorrectionDisabled()
@@ -161,6 +223,11 @@ struct LoginView: View {
             }
             .font(AppFont.interBold(16))
             .foregroundStyle(.black)
+            #if TAMYRFLOW_BETA
+            .focused($focus, equals: .password)
+            .submitLabel(.done)
+            .onSubmit { focus = nil }
+            #endif
             .textContentType(.password)
 
             Button {
@@ -173,7 +240,12 @@ struct LoginView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            #if TAMYRFLOW_BETA
+            .tapTarget()
+            .accessibilityLabel(isPasswordVisible ? L10n.Nav.hidePassword : L10n.Nav.showPassword)
+            #else
             .accessibilityLabel(isPasswordVisible ? "Hide password" : "Show password")
+            #endif
         }
         .padding(.leading, 22)
         .padding(.trailing, 14)

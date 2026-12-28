@@ -12,7 +12,6 @@ struct DashboardPage: View {
     @ObservedObject private var metricSync = MetricHistorySyncService.shared
     @ObservedObject private var sleepSync = BetaSleepSyncService.shared
     @ObservedObject private var watchSync = WatchFullSyncService.shared
-    @State private var showSleep = false
     #endif
     @State private var activityPeriod: HomeActivityPeriod = .week
     @State private var showConnectWatch = false
@@ -28,6 +27,52 @@ struct DashboardPage: View {
         vm.bleService.isWatchSessionReady
     }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+
+    var body: some View {
+        let _ = language.revision
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                watchCard
+                indicatorsSection
+                sleepHomeCard
+                activitySection
+            }
+            .padding(.horizontal, ProfileTheme.contentInset)
+            .padding(.top, 8)
+            .padding(.bottom, 20)
+        }
+        .background {
+            HomeBackgroundView()
+        }
+        .task {
+            metricSync.loadCache()
+            sleepSync.loadLatestStoredSleepForHome()
+            await indicators.refreshIfStale()
+        }
+        .onChange(of: watchSync.finishedAt) { _, _ in
+            Task { await indicators.refresh() }
+        }
+        .onReturnToRoot(.home) {
+            sleepSync.loadLatestStoredSleepForHome()
+            Task { await indicators.refreshIfStale() }
+        }
+        .refreshOnReturn {
+            Task { await indicators.refreshIfDayChanged() }
+        }
+        .refreshable {
+            vm.healthService.dismissMeasurementOverlay()
+            await vm.performPullToRefresh(auth: auth)
+            await indicators.refresh()
+        }
+    }
+
+    private func routeLink<Label: View>(_ route: AppRoute, @ViewBuilder label: () -> Label) -> some View {
+        Button { router?.push(route) } label: { label() }
+    }
+    #else
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
@@ -35,9 +80,6 @@ struct DashboardPage: View {
                     header
                     watchCard
                     indicatorsSection
-                    #if TAMYRFLOW_BETA
-                    sleepHomeCard
-                    #endif
                     activitySection
                 }
                 .padding(.horizontal, ProfileTheme.contentInset)
@@ -52,24 +94,11 @@ struct DashboardPage: View {
             .toolbar(.hidden, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .task {
-                #if TAMYRFLOW_BETA
-                metricSync.loadCache()
-                sleepSync.loadLatestStoredSleepForHome()
-                #else
                 await vm.performPullToRefresh(auth: auth)
-                #endif
                 await indicators.refresh()
             }
-            #if TAMYRFLOW_BETA
-            .onChange(of: watchSync.finishedAt) { _, _ in
-                Task { await indicators.refresh() }
-            }
-            #endif
             .onAppear {
                 Task { await indicators.refresh() }
-                #if TAMYRFLOW_BETA
-                sleepSync.loadLatestStoredSleepForHome()
-                #endif
             }
             .refreshable {
                 // Never leave a stuck measuring HUD after Home pull.
@@ -84,11 +113,6 @@ struct DashboardPage: View {
             .navigationDestination(isPresented: $showNotifications) {
                 NotificationsPage()
             }
-            #if TAMYRFLOW_BETA
-            .navigationDestination(isPresented: $showSleep) {
-                SleepMetricPageView()
-            }
-            #endif
             .fullScreenCover(isPresented: $showConnectWatch) {
                 WatchConnectFlowView {
                     showConnectWatch = false
@@ -96,6 +120,7 @@ struct DashboardPage: View {
             }
         }
     }
+    #endif
 
     // MARK: - Header
 
@@ -114,7 +139,13 @@ struct DashboardPage: View {
                     .foregroundStyle(ProfileTheme.muted)
             }
             Spacer()
-            NotificationsBellButton { showNotifications = true }
+            NotificationsBellButton {
+#if TAMYRFLOW_BETA
+router?.push(.notifications)
+#else
+showNotifications = true
+#endif
+}
         }
     }
 
@@ -123,7 +154,13 @@ struct DashboardPage: View {
     @ViewBuilder
     private var watchCard: some View {
         if isWatchConnected {
-            Button { showMyWatch = true } label: {
+            Button {
+#if TAMYRFLOW_BETA
+router?.push(.myWatch)
+#else
+showMyWatch = true
+#endif
+} label: {
                 connectedWatchCard
             }
             .buttonStyle(.plain)
@@ -199,7 +236,13 @@ struct DashboardPage: View {
                 #endif
 
                 HStack(spacing: 8) {
-                    Button { showConnectWatch = true } label: {
+                    Button {
+#if TAMYRFLOW_BETA
+router?.present(.connectWatch)
+#else
+showConnectWatch = true
+#endif
+} label: {
                         Text(L10n.Home.connectWatch)
                             .font(AppFont.interBold(13))
                             .foregroundStyle(.white)
@@ -212,7 +255,13 @@ struct DashboardPage: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button { showMyWatch = true } label: {
+                    Button {
+#if TAMYRFLOW_BETA
+router?.push(.myWatch)
+#else
+showMyWatch = true
+#endif
+} label: {
                         Text(L10n.Home.moreDetails)
                             .font(AppFont.interBold(13))
                             .foregroundStyle(.white)
@@ -245,18 +294,41 @@ struct DashboardPage: View {
                     Text(L10n.Home.allData)
                         .font(AppFont.interBold(13))
                         .foregroundStyle(ProfileTheme.accent)
+                        #if TAMYRFLOW_BETA
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        #endif
                 }
                 .buttonStyle(.plain)
             }
 
+            #if TAMYRFLOW_BETA
+            routeLink(.pulse) {
+                pulseCard
+            }
+            .buttonStyle(.plain)
+            #else
             NavigationLink {
                 PulsePageView(auth: auth, health: vm.healthService, ble: vm.bleService)
             } label: {
                 pulseCard
             }
             .buttonStyle(.plain)
+            #endif
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                #if TAMYRFLOW_BETA
+                routeLink(.metric(.spo2)) {
+                    smallMetricCard(
+                        title: L10n.Home.oxygen,
+                        value: oxygenText,
+                        subtitle: statSubtitle(for: .spo2, unit: ""),
+                        tint: Color(red: 0.25, green: 0.65, blue: 1.0),
+                        icon: "drop.fill"
+                    )
+                }
+                .buttonStyle(.plain)
+                #else
                 NavigationLink {
                     VitalMetricPageView(
                         kind: .spo2,
@@ -274,7 +346,20 @@ struct DashboardPage: View {
                     )
                 }
                 .buttonStyle(.plain)
+                #endif
 
+                #if TAMYRFLOW_BETA
+                routeLink(.metric(.temperature)) {
+                    smallMetricCard(
+                        title: L10n.Home.temperature,
+                        value: temperatureText,
+                        subtitle: statSubtitle(for: .temperature, unit: temperatureUnit),
+                        tint: Color(red: 1.0, green: 0.55, blue: 0.2),
+                        icon: "thermometer.medium"
+                    )
+                }
+                .buttonStyle(.plain)
+                #else
                 NavigationLink {
                     VitalMetricPageView(
                         kind: .temperature,
@@ -292,7 +377,20 @@ struct DashboardPage: View {
                     )
                 }
                 .buttonStyle(.plain)
+                #endif
 
+                #if TAMYRFLOW_BETA
+                routeLink(.metric(.bloodPressure)) {
+                    smallMetricCard(
+                        title: L10n.Home.pressure,
+                        value: pressureText,
+                        subtitle: statSubtitle(for: .bloodPressure, unit: L10n.Indicators.unit(for: .bloodPressure)),
+                        tint: Color(red: 0.7, green: 0.4, blue: 1.0),
+                        icon: "waveform.path.ecg"
+                    )
+                }
+                .buttonStyle(.plain)
+                #else
                 NavigationLink {
                     VitalMetricPageView(
                         kind: .bloodPressure,
@@ -310,7 +408,14 @@ struct DashboardPage: View {
                     )
                 }
                 .buttonStyle(.plain)
+                #endif
 
+                #if TAMYRFLOW_BETA
+                routeLink(.metric(.steps)) {
+                    stepsCard
+                }
+                .buttonStyle(.plain)
+                #else
                 NavigationLink {
                     VitalMetricPageView(
                         kind: .steps,
@@ -322,6 +427,7 @@ struct DashboardPage: View {
                     stepsCard
                 }
                 .buttonStyle(.plain)
+                #endif
             }
         }
     }
@@ -801,10 +907,7 @@ struct DashboardPage: View {
     #if TAMYRFLOW_BETA
     private var sleepHomeCard: some View {
         Button {
-            if let date = sleepSync.homeSleep?.date {
-                sleepSync.selectedDate = date
-            }
-            showSleep = true
+            router?.push(.sleep)
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: "moon.fill")

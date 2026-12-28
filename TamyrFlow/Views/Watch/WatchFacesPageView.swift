@@ -6,6 +6,13 @@ struct WatchFacesPageView: View {
     @EnvironmentObject private var vm: BluetoothViewModel
     @EnvironmentObject private var language: LanguageStore
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
 
     @State private var styleCount = 0
     @State private var selectedStyle: Int?
@@ -89,6 +96,9 @@ struct WatchFacesPageView: View {
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -96,12 +106,13 @@ struct WatchFacesPageView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
             Spacer()
             Text(L10n.Watch.setFaces)
                 .font(AppFont.interBold(17))
                 .foregroundStyle(.white)
             Spacer()
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 
@@ -234,6 +245,13 @@ struct WatchFacesPageView: View {
             selectedStyle = nil
             return
         }
+        #if TAMYRFLOW_BETA
+        guard await WatchBleGate.acquire(.monitoring, waitingUpTo: 15) else {
+            errorMessage = L10n.Nav.watchBusy
+            return
+        }
+        defer { WatchBleGate.release(.monitoring) }
+        #endif
         selectedStyle = await vm.bleService.readBuiltInDialStyle()
     }
 
@@ -244,6 +262,13 @@ struct WatchFacesPageView: View {
         statusMessage = nil
         defer { isApplying = false }
 
+        #if TAMYRFLOW_BETA
+        guard await WatchBleGate.acquire(.monitoring, waitingUpTo: 15) else {
+            errorMessage = L10n.Nav.watchBusy
+            return
+        }
+        defer { WatchBleGate.release(.monitoring) }
+        #endif
         let ok = await vm.bleService.setBuiltInDialStyle(style)
         if ok {
             selectedStyle = style

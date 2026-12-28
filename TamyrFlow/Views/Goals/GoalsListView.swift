@@ -5,8 +5,18 @@ struct GoalsListView: View {
     var onCreate: () -> Void
     var onEdit: (Goal) -> Void
     var onHistory: () -> Void
+    #if TAMYRFLOW_BETA
+    @State private var pendingDelete: Goal?
+    #endif
+
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         List {
             Section {
                 HStack {
@@ -22,6 +32,10 @@ struct GoalsListView: View {
                             .background(Circle().fill(ProfileTheme.accent))
                     }
                     .buttonStyle(.plain)
+                    #if TAMYRFLOW_BETA
+                    .tapTarget()
+                    .accessibilityLabel(L10n.Goals.createTitle)
+                    #endif
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 8, leading: ProfileTheme.contentInset, bottom: 8, trailing: ProfileTheme.contentInset))
@@ -41,7 +55,11 @@ struct GoalsListView: View {
                         .listRowSeparator(.hidden)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
+                                #if TAMYRFLOW_BETA
+                                pendingDelete = goal
+                                #else
                                 Task { try? await service.delete(goal) }
+                                #endif
                             } label: {
                                 Label(L10n.Goals.delete, systemImage: "trash")
                             }
@@ -87,6 +105,19 @@ struct GoalsListView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Color.clear)
+        #if TAMYRFLOW_BETA
+        .confirmationDialog(L10n.Nav.deleteGoalTitle, isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        ), titleVisibility: .visible, presenting: pendingDelete) { goal in
+            Button(L10n.Goals.delete, role: .destructive) {
+                Task {
+                    do { try await service.delete(goal) } catch { service.lastError = error.localizedDescription }
+                }
+            }
+            Button(L10n.Nav.cancel, role: .cancel) {}
+        }
+        #endif
     }
 
     private var summaryCard: some View {
@@ -175,5 +206,10 @@ struct GoalsListView: View {
                         .strokeBorder(ProfileTheme.cardBorder, lineWidth: 1)
                 )
         )
+        #if TAMYRFLOW_BETA
+        .contentShape(Rectangle())
+        .onTapGesture { onEdit(goal) }
+        .accessibilityAction(named: L10n.Goals.edit) { onEdit(goal) }
+        #endif
     }
 }

@@ -61,7 +61,35 @@ final class VitalMetricService: ObservableObject {
         await refresh()
     }
 
+    #if TAMYRFLOW_BETA
+    private var requests = LatestRequest()
+    private var day = DayAnchor()
+    private var throttle = RefreshThrottle(interval: 30)
+
+    var isMeasuring: Bool { syncState == .loading && overlayMode == .measure }
+
+    func refreshIfStale() async {
+        if let today = day.advance(rangeEnd) {
+            rangeEnd = today
+            await refresh()
+            return
+        }
+        guard throttle.shouldRun() else { return }
+        await refresh()
+    }
+
+    /// Stops the sensor through the existing SDK stop command and drops the result.
+    func cancelMeasurement() {
+        guard isMeasuring else { return }
+        health.cancelLiveCapture()
+        syncState = .idle
+    }
+    #endif
+
     func refresh() async {
+        #if TAMYRFLOW_BETA
+        _ = throttle.shouldRun(force: true)
+        #endif
         guard auth.session?.user.id != nil else {
             measurements = []
             chartPoints = []
@@ -170,6 +198,9 @@ final class VitalMetricService: ObservableObject {
 
         overlayMode = .measure
         syncState = .loading
+        #if TAMYRFLOW_BETA
+        health.prepareLiveCapture()
+        #endif
         let watchdog = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 55_000_000_000)
             if case .loading = self.syncState, self.overlayMode == .measure {
@@ -232,6 +263,9 @@ final class VitalMetricService: ObservableObject {
                 sample = nil
             }
 
+            #if TAMYRFLOW_BETA
+            if health.isLiveCaptureCancelled { return }
+            #endif
             guard let sample else {
                 lastSyncDebug = parts.joined(separator: " · ")
                 print("[VitalMetric] \(lastSyncDebug)")
@@ -315,6 +349,9 @@ final class VitalMetricService: ObservableObject {
 
     private func loadFromSupabase() async {
         guard let uid = auth.session?.user.id else { return }
+        #if TAMYRFLOW_BETA
+        let token = requests.begin()
+        #endif
         let cal = Calendar.current
         let fetchStart = cal.date(byAdding: .day, value: -period.dayCount, to: rangeStart) ?? rangeStart
         let endExclusive = cal.date(byAdding: .day, value: 1, to: rangeEnd) ?? rangeEnd.addingTimeInterval(86_400)
@@ -359,6 +396,9 @@ final class VitalMetricService: ObservableObject {
             let rows = response.value
             #endif
 
+            #if TAMYRFLOW_BETA
+            guard requests.isCurrent(token) else { return }
+            #endif
             measurements = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 let source = PulseSource(rawValue: row.source) ?? .manual
@@ -372,6 +412,9 @@ final class VitalMetricService: ObservableObject {
                 )
             }
         } catch {
+            #if TAMYRFLOW_BETA
+            guard requests.isCurrent(token) else { return }
+            #endif
             #if TAMYRFLOW_BETA
             // Keep what is already shown when the network is lost.
             if RequestCancellation.isCancellation(error) || !measurements.isEmpty { return }

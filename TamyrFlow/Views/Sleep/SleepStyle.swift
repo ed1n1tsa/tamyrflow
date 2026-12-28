@@ -97,6 +97,9 @@ struct SleepRoundButton: View {
                         .overlay(Circle().strokeBorder(ProfileTheme.cardBorder, lineWidth: 1))
                 )
                 .contentShape(Circle())
+                #if TAMYRFLOW_BETA
+                .tapTarget()
+                #endif
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
