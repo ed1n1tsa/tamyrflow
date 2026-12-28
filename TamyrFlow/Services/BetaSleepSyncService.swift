@@ -37,6 +37,8 @@ final class BetaSleepSyncService: ObservableObject {
         let awakeMinutes: Int?
         let awakeCount: Int?
         let phases: [PhasePoint]
+        /// Length of one point of the curve, `onePointDuration`.
+        var pointSeconds: Int?
     }
 
     struct DaySnapshot: Equatable {
@@ -124,6 +126,7 @@ final class BetaSleepSyncService: ObservableObject {
         guard let model = bleService?.connectedDevice, bleService?.connectionStatus == .verified else {
             #if TAMYRFLOW_BETA
             homeSleep = MetricHistorySyncService.shared.load("sleep")
+            SleepHistoryStore.shared.load(homeSleep?.date ?? selectedDate)
             #else
             homeSleep = nil
             #endif
@@ -154,6 +157,7 @@ final class BetaSleepSyncService: ObservableObject {
         homeSleep = best
         #if TAMYRFLOW_BETA
         if let best { MetricHistorySyncService.shared.save(best, as: "sleep") }
+        SleepHistoryStore.shared.load(best?.date ?? selectedDate)
         #endif
     }
 
@@ -244,6 +248,18 @@ final class BetaSleepSyncService: ObservableObject {
             }
         }
     }
+
+    #if TAMYRFLOW_BETA
+    /// Reads one stored day without changing the selection. Nil when the watch is not connected or the read failed.
+    func storedSegments(on date: Date) -> [Segment]? {
+        guard let model = bleService?.connectedDevice, bleService?.connectionStatus == .verified else { return nil }
+        switch readDatabase(dateText: Self.dayString(date), tableID: model.deviceAddress) {
+        case .records(let segments): return segments
+        case .empty: return []
+        case .failed: return nil
+        }
+    }
+    #endif
 
     func shareReportText() -> String {
         let report = lastReport ?? makeReport(startedAt: Date(), error: "none", segments: snapshot.segments.count, status: status.rawValue)
@@ -351,7 +367,8 @@ final class BetaSleepSyncService: ObservableObject {
             remMinutes: intValue(model.otherDuration),
             awakeMinutes: intValue(model.getUpDuration),
             awakeCount: intValue(model.getUpTimes),
-            phases: phases(from: model)
+            phases: phases(from: model),
+            pointSeconds: intValue(model.onePointDuration)
         )
     }
 
@@ -424,6 +441,9 @@ final class BetaSleepSyncService: ObservableObject {
     private func finish(status: Status, detail: String, error: String, startedAt: Date, segments: Int) {
         self.status = status
         self.statusDetail = detail
+        #if TAMYRFLOW_BETA
+        if status == .success || status == .noData { SleepHistoryStore.shared.recordSuccessfulSync() }
+        #endif
         lastReport = makeReport(
             startedAt: startedAt,
             error: error,

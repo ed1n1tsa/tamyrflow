@@ -250,6 +250,7 @@ final class WatchFullSyncService: ObservableObject {
         let sleep = BetaSleepSyncService.shared
         sleep.loadLatestStoredSleepForHome()
         sleep.loadSelectedDateFromDatabase()
+        if run.allData == .complete { SleepHistoryStore.shared.recordSuccessfulSync() }
         run.parts.append(("sleep", sleep.homeSleep == nil ? "missing" : "ok"))
 
         // The watch part is over. The screen shows the new values before the upload.

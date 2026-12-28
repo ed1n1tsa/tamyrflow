@@ -6,6 +6,14 @@ enum L10n {
         LanguageStoreBootstrap.bundle.localizedString(forKey: key, value: key, table: "Localizable")
     }
 
+    static var durationFormatter: DurationFormatter {
+        DurationFormatter(
+            hours: tr("duration_hours_format"),
+            minutes: tr("duration_minutes_format"),
+            hoursAndMinutes: tr("duration_hours_minutes_format")
+        )
+    }
+
     enum Home {
         static var tagline: String { tr("home_tagline") }
         static var watchConnected: String { tr("home_watch_connected") }
@@ -387,38 +395,44 @@ enum L10n {
     #if DEBUG || TAMYRFLOW_BETA
     enum SleepScreen {
         static var title: String { tr("sleep_screen_title") }
-        static var date: String { tr("sleep_screen_date") }
-        static var sync: String { tr("sleep_screen_sync") }
-        static var statusTitle: String { tr("sleep_screen_status_title") }
-        static var noData: String { tr("sleep_screen_no_data") }
-        static var notLoaded: String { tr("sleep_screen_not_loaded") }
-        static var syncError: String { tr("sleep_screen_sync_error") }
+        static var back: String { tr("sleep_screen_back") }
+        static var previousDay: String { tr("sleep_screen_previous_day") }
+        static var nextDay: String { tr("sleep_screen_next_day") }
+        static var pickDate: String { tr("sleep_screen_pick_date") }
+        static var done: String { tr("sleep_screen_done") }
         static var duration: String { tr("sleep_screen_duration") }
         static var fallAsleep: String { tr("sleep_screen_fall_asleep") }
         static var wake: String { tr("sleep_screen_wake") }
         static var deep: String { tr("sleep_screen_deep") }
         static var light: String { tr("sleep_screen_light") }
         static var rem: String { tr("sleep_screen_rem") }
-        static var awakeMinutes: String { tr("sleep_screen_awake_minutes") }
+        static var awake: String { tr("sleep_screen_awake") }
+        static var insomnia: String { tr("sleep_screen_insomnia") }
         static var awakenings: String { tr("sleep_screen_awakenings") }
+        static var stages: String { tr("sleep_screen_stages") }
         static var chart: String { tr("sleep_screen_chart") }
-        static var noChart: String { tr("sleep_screen_no_chart") }
-        static var chartLegend: String { tr("sleep_screen_chart_legend") }
+        static var chartHint: String { tr("sleep_screen_chart_hint") }
+        static var distribution: String { tr("sleep_screen_distribution") }
+        static var distributionNote: String { tr("sleep_screen_distribution_note") }
+        static var noValue: String { tr("sleep_screen_no_value") }
+        static var emptyTitle: String { tr("sleep_screen_empty_title") }
+        static var emptyBody: String { tr("sleep_screen_empty_body") }
+        static var refresh: String { tr("sleep_screen_refresh") }
+        static var refreshing: String { tr("sleep_screen_refreshing") }
+        static var neverUpdated: String { tr("sleep_screen_never_updated") }
+        static var updatedToday: String { tr("sleep_screen_updated_today") }
+        static var updatedYesterday: String { tr("sleep_screen_updated_yesterday") }
+        static var updatedOn: String { tr("sleep_screen_updated_on") }
+        static var refreshFailed: String { tr("sleep_screen_refresh_failed") }
+        static var session: String { tr("sleep_screen_session") }
 
-        static func minutes(_ value: Int) -> String {
-            String(format: tr("sleep_screen_minutes_format"), value)
-        }
-
-        static func status(_ status: BetaSleepSyncService.Status) -> String {
-            switch status {
-            case .idle: return tr("sleep_status_idle")
-            case .syncing: return tr("sleep_status_syncing")
-            case .success: return tr("sleep_status_success")
-            case .noData: return tr("sleep_status_no_data")
-            case .failed: return tr("sleep_status_failed")
-            case .timeout: return tr("sleep_status_timeout")
-            case .disconnected: return tr("sleep_status_disconnected")
-            case .refused: return tr("sleep_status_refused")
+        static func stage(_ stage: SleepStage) -> String {
+            switch stage {
+            case .awake: return awake
+            case .insomnia: return insomnia
+            case .rem: return rem
+            case .light: return light
+            case .deep: return deep
             }
         }
     }
