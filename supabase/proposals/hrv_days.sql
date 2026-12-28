@@ -1,4 +1,7 @@
--- PROPOSAL. Not applied. Kept outside supabase/migrations so `supabase db push` does not run it.
+-- OBSOLETE DRAFT. Do not run. Beta 22 requires migrations/20261228140000_hrv_days.sql.
+-- The original draft below cannot safely merge overlapping writes or represent offset changes.
+-- Prevent accidental execution in the SQL editor.
+/*
 --
 -- One row per account, watch and day. The row holds the daily aggregates and the day's
 -- measurements as two parallel arrays. A separate table leaves public.measurements and
@@ -64,3 +67,4 @@ grant select, insert, update, delete on public.hrv_days to authenticated;
 
 comment on table public.hrv_days is
   'Daily HRV of one watch. values_ms is the watch SDK HRV metric in milliseconds.';
+*/
