@@ -64,7 +64,7 @@ struct AddActivityFlowView: View {
                     .id(step)
                     .scrollDismissesKeyboard(.interactively)
                     .transition(.opacity)
-                    #endif
+                #endif
 
                     if let localError {
                         Text(localError)
@@ -89,13 +89,16 @@ struct AddActivityFlowView: View {
             NavigationStack {
                 #if TAMYRFLOW_BETA
                 DatePicker("", selection: $draft.startedAt, in: ...Date())
-                #else
-                DatePicker("", selection: $draft.startedAt)
-                #endif
                     .datePickerStyle(.graphical)
                     .tint(ProfileTheme.accent)
                     .padding()
-                    .navigationTitle(L10n.Activity.dateTime)
+                #else
+                DatePicker("", selection: $draft.startedAt)
+                    .datePickerStyle(.graphical)
+                    .tint(ProfileTheme.accent)
+                    .padding()
+                #endif
+                .navigationTitle(L10n.Activity.dateTime)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -199,7 +202,7 @@ struct AddActivityFlowView: View {
                     .focused($isSearchFocused)
                     .submitLabel(.search)
                     .onSubmit { isSearchFocused = false }
-                    #endif
+                #endif
                     .foregroundStyle(.white)
             }
             .padding(12)
