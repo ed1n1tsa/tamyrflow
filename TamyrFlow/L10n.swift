@@ -513,6 +513,40 @@ enum L10n {
     }
     #endif
 
+    #if TAMYRFLOW_BETA
+    enum HRVDiag {
+        static var title: String { tr("hrv_diag_title") }
+        static var entrySub: String { tr("hrv_diag_entry_sub") }
+        static var intro: String { tr("hrv_diag_intro") }
+        static var noDevice: String { tr("hrv_diag_no_device") }
+        static var readFailed: String { tr("hrv_diag_read_failed") }
+        static var offline: String { tr("hrv_diag_offline") }
+        static var support: String { tr("hrv_diag_support") }
+        static var supported: String { tr("hrv_diag_supported") }
+        static var unsupported: String { tr("hrv_diag_unsupported") }
+        static var unknown: String { tr("hrv_diag_unknown") }
+        static var none: String { tr("hrv_diag_none") }
+        static var hrvSwitch: String { tr("hrv_diag_hrv_switch") }
+        static var dayCountFormat: String { tr("hrv_diag_day_count_format") }
+        static var last: String { tr("hrv_diag_last") }
+        static var lastTime: String { tr("hrv_diag_last_time") }
+        static var minimum: String { tr("hrv_diag_minimum") }
+        static var maximum: String { tr("hrv_diag_maximum") }
+        static var average: String { tr("hrv_diag_average") }
+        static var interval: String { tr("hrv_diag_interval") }
+        static var daytime: String { tr("hrv_diag_daytime") }
+        static var nighttime: String { tr("hrv_diag_nighttime") }
+        static var msFormat: String { tr("hrv_diag_ms_format") }
+        static var metricNote: String { tr("hrv_diag_metric_note") }
+        static var stress: String { tr("hrv_diag_stress") }
+        static var stressSwitch: String { tr("hrv_diag_stress_switch") }
+        static var stressRecords: String { tr("hrv_diag_stress_records") }
+        static var stressCountFormat: String { tr("hrv_diag_stress_count_format") }
+        static var refresh: String { tr("hrv_diag_refresh") }
+        static var readAtFormat: String { tr("hrv_diag_read_at_format") }
+    }
+    #endif
+
     enum BetaTest {
         static var section: String { tr("beta_test_section") }
         static var share: String { tr("beta_test_share") }

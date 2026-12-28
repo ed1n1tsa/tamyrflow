@@ -716,8 +716,12 @@ extension BleService {
         lines.append(contentsOf: MetricHistorySyncService.shared.reportLines())
         lines.append(contentsOf: WatchMonitoringService.shared.reportLines())
         lines.append(contentsOf: ManualStoreCheckService.shared.reportLines())
+        lines.append(contentsOf: HRVDiagnosticsService.read(ble: self).reportLines())
         return lines.joined(separator: "\n")
     }
+
+    /// Address the SDK keys its local tables by, also while the watch is away.
+    var pairedDeviceAddress: String? { pairing?.deviceAddress }
 
     fileprivate func handleVerifiedConnection(session: Int) {
         guard session == connectGeneration else {

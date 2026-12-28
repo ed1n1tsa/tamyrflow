@@ -20,6 +20,7 @@ enum AppRoute: Hashable {
     case legal(LegalRoute)
     case goalsHistory
     case activityDetail(UUID)
+    case hrvDiagnostics
 
     enum MetricRoute: String, Hashable, CaseIterable {
         case spo2, temperature, bloodPressure, steps

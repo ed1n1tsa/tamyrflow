@@ -111,6 +111,24 @@
 - Единица `hrvValue` в `VPDataBaseOperation.h` не указана. В модели микротеста поле `hrv` тоже без единицы. Не подставлять ms, пока это не подтвердит документация или измерение.
 - Оценка стресса по HRV пока не делается. `stressType=0` означает, что штатный стресс SDK на этих часах не поддерживается. Считать стресс из пульса нельзя.
 
+## Диагностика HRV и стресса (Beta 1.1.1 (20))
+
+`HRVDiagnosticsService` только читает локальную базу SDK через `veepooSDKGetDeviceHrvDataWithDate:andTableID:` и `veepooSDKGetOriginalDataWithDate:andTableID:` за `saveDays` дней. Команды на часы не отправляются, `handleOneDayHRVData` и crash guard не менялись. Результат живёт в памяти и никуда не сохраняется.
+
+- При `fiveProtocolType=5` блок `0xB7` текущего AllData даёт 50 байт RR. `parseBlockHRVDataWithBlockModel:` пишет пять поминутных записей: `time` (`HH:mm`), `hrvValue`, `hearts`, `testType`, `protocolType`.
+- `hrvValue` — собственная метрика SDK: среднее абсолютное отличие соседних RR в мс. Без пар RR пишется 0, значения выше 210 сворачиваются по модулю 210. Поэтому действительным считается диапазон 1–210. 0, 255 и прочие значения считаются отдельно.
+- Время записи собирается из даты таблицы и `HH:mm` в часовом поясе телефона. Ночным окном считается 00:00–08:00, как в SDK.
+- `hrvSupportAllDay` в 2.2.69.15 всегда NO, поэтому отчёт показывает и исходное значение, и окно по `hrvType`.
+- Раздел `hrvStress` Bluetooth-отчёта содержит только флаги, счётчики и время. Значения HRV видны только на экране «Диагностика HRV и стресса».
+
+Стресс:
+
+- Блок `0xC1` попадает в `original_table` под ключом `stress` только при `stressType >= 2`. В 2.2.121.15 `VPDailySingleBlockModel` сохраняет ту же проверку.
+- Переключатель 29 — байт 9 `deviceSwitchTwoData`. В 2.2.121.15 он назван `VPSettingStress`.
+- Ручной тест `veepooSDK_stressTestStart:result:` в обеих версиях шлёт `0x89 0x06` без проверки `stressType`. Документация требует `stressType > 1`. Приложение его не вызывает.
+- В 2.2.121.15 добавлено хранилище ручных измерений `VPManualStressModel` (0–100) только для `stressType == 3`. `VPDailyFiveModel` менеджера `VPPeripheralV3Manage` сохраняет `0xC1` без проверки, но V3 требует устройство с протоколом V3 и смену менеджера.
+- Другие близкие функции: микротест (`healthGlanceType`), индекс давления ECG, усталость (1–4), GSR. В 2.2.121.15 появились эмоции (−10…10) и уровень усталости (0–99). Ни одна из них не подтверждена как источник экрана «Давление» на ET488.
+
 ## Автомониторинг
 
 Чтение: `veepooSDKReadAutoMonitSwitchInfo`.
@@ -255,7 +273,7 @@ A/B-тест на физическом iPhone 2026-12-23:
 
 Причина таймаута по бинарнику `VPPeripheralManage`: AllData стартует со сна, `readDeviceSleepDataComplete` вызывает `readOneDayFiveOriginalData`, а завершение пятиминутного этапа идёт только из `handleOneDayAllFiveMinuteData` или `handleOneDayDailyData`. Пока эти обработчики отбрасывались, `readDeviceFiveDataComplete` и `readDeviceAllDataComplete` не вызывались. На время контролируемой синхронизации эти два обработчика теперь пропускаются, чтобы AllData мог перейти дальше. Вне синхронизации они снова отбрасываются. Повторная проверка таймаута на устройстве ещё не выполнена.
 
-Конфигурация TestFlight: `Beta`, схема `TamyrFlow-Beta`, Archive = `Beta`. Флаги `TAMYRFLOW_BETA` и `-ObjC`. Версия Beta для следующей загрузки: `1.1.1` (19). Обычный `Release` остаётся сборкой 8 без `-ObjC`.
+Конфигурация TestFlight: `Beta`, схема `TamyrFlow-Beta`, Archive = `Beta`. Флаги `TAMYRFLOW_BETA` и `-ObjC`. Версия Beta для следующей загрузки: `1.1.1` (20). Обычный `Release` остаётся сборкой 8 без `-ObjC`.
 
 `-ObjC` подтягивает музыкальный код `DFUnits`: `DFAudioPlayer.o` использует `MPMediaQuery`, `MusicOfPhoneMode.o` использует `MPMediaItem`. Приложение эти API не вызывает. Для Beta в итоговый Info.plist добавлен `NSAppleMusicUsageDescription`. Разрешение программно не запрашивается. В VeepooBleSDK и JieLi-библиотеках MediaPlayer не найден.
 

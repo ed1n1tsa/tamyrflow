@@ -68,6 +68,7 @@ struct AppSettingsView: View {
                             betaAutoSyncCard
                             betaFullSyncCard
                             betaManualStoreCard
+                            betaHRVCard
                         }
                         #else
                         sectionTitle(L10n.Settings.appleHealthSection)
@@ -286,6 +287,34 @@ struct AppSettingsView: View {
         case .failed: return L10n.BetaTest.fullSyncFailed
         case nil: return L10n.BetaTest.fullSyncSub
         }
+    }
+
+    private var betaHRVCard: some View {
+        Button {
+            router?.push(.hrvDiagnostics)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform.path.ecg")
+                    .foregroundStyle(ProfileTheme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(ProfileTheme.accent.opacity(0.16)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.HRVDiag.title)
+                        .font(AppFont.interBold(15))
+                        .foregroundStyle(.white)
+                    Text(L10n.HRVDiag.entrySub)
+                        .font(AppFont.interBold(12))
+                        .foregroundStyle(ProfileTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(ProfileTheme.muted)
+            }
+            .padding(14)
+            .profileCard()
+        }
+        .buttonStyle(.plain)
     }
 
     private var betaBluetoothCard: some View {
