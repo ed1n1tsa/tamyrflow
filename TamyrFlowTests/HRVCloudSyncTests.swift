@@ -141,6 +141,32 @@ final class HRVCloudSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testRestartAfterServerCommitWithLostResponseOnlySendsNewPoint() async throws {
+        let api = HRVTestTransport()
+        var local = [sample(10), sample(20)]
+        api.duringWrite = {
+            // The transaction committed before the phone lost its connection.
+            api.remote = try XCTUnwrap(api.batches.first)
+            throw URLError(.networkConnectionLost)
+        }
+        do {
+            try await HRVCloudSync(scope: scope).sync(using: api, current: { local }, accept: { _ in })
+            XCTFail("Expected a lost acknowledgement")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .networkConnectionLost)
+        }
+        local.append(sample(30))
+        let restarted = HRVCloudSync(scope: scope)
+        for _ in 0..<2 {
+            try await restarted.sync(using: api, current: { local }, accept: {
+                local = HRVHistoryLogic.merge(local, $0, now: midnight, fromCloud: true)
+            })
+        }
+        XCTAssertEqual(api.batches.map { $0[0].seconds_utc }, [[10, 20], [30]])
+        XCTAssertEqual(local, [sample(10), sample(20), sample(30)])
+    }
+
+    @MainActor
     func testConcurrentRequestDrainsNewSamplesWithoutReplayingBatch() async throws {
         let api = HRVTestTransport()
         let session = HRVCloudSync(scope: scope)
