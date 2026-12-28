@@ -48,7 +48,7 @@ final class HRVHistoryStore: ObservableObject {
             auth.$session.map { $0?.user.id }.removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.reload() },
-            ble.$connectionStatus.removeDuplicates()
+            ble.$linkPhase.removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.reload() },
         ]
