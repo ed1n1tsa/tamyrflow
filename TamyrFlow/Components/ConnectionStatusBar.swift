@@ -85,16 +85,19 @@ struct ConnectionStatusBar: View {
         if !ble.isBluetoothOn {
             return "\(phoneBt) · \(L10n.ConnBar.btOff)"
         }
-        if ble.connectedDevice == nil {
+        if ble.connectedDevice == nil && !ble.isWatchSessionReady {
+            #if TAMYRFLOW_BETA
+            return "\(phoneBt) · \(ble.linkStatusLabel)"
+            #else
             return "\(phoneBt) · \(L10n.ConnBar.notLinked)"
+            #endif
         }
-        return "\(phoneBt) · \(ble.connectionStatus.localizedLabel)"
+        return "\(phoneBt) · \(ble.linkStatusLabel)"
     }
 
     private var connectedTint: Color {
+        if ble.isWatchSessionReady { return AppTheme.accent }
         switch ble.connectionStatus {
-        case .verified, .connected:
-            return AppTheme.accent
         case .connecting:
             return AppTheme.warning
         default:
@@ -103,7 +106,7 @@ struct ConnectionStatusBar: View {
     }
 
     private var statusPill: some View {
-        Text(ble.connectionStatus.localizedLabel)
+        Text(ble.linkStatusLabel)
             .font(.caption2.weight(.bold))
             .foregroundStyle(pillForeground)
             .padding(.horizontal, 10)
@@ -115,24 +118,15 @@ struct ConnectionStatusBar: View {
     }
 
     private var pillForeground: Color {
-        switch ble.connectionStatus {
-        case .verified, .connected:
+        if ble.isWatchSessionReady || ble.connectionStatus == .connecting {
             return Color(red: 0.06, green: 0.08, blue: 0.14)
-        case .connecting:
-            return Color(red: 0.06, green: 0.08, blue: 0.14)
-        default:
-            return .white.opacity(0.85)
         }
+        return .white.opacity(0.85)
     }
 
     private var pillBackground: Color {
-        switch ble.connectionStatus {
-        case .verified, .connected:
-            return AppTheme.accent
-        case .connecting:
-            return AppTheme.warning
-        default:
-            return Color.white.opacity(0.12)
-        }
+        if ble.isWatchSessionReady { return AppTheme.accent }
+        if ble.connectionStatus == .connecting { return AppTheme.warning }
+        return Color.white.opacity(0.12)
     }
 }

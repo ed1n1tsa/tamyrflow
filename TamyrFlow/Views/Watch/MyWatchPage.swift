@@ -5,6 +5,13 @@ struct MyWatchPage: View {
     @EnvironmentObject private var vm: BluetoothViewModel
     @EnvironmentObject private var language: LanguageStore
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
 
     @EnvironmentObject private var auth: AuthService
 
@@ -15,14 +22,33 @@ struct MyWatchPage: View {
     @State private var showSettings = false
     @State private var showWatchAlerts = false
     @State private var showDialInfo = false
+    @State private var showForgetConfirm = false
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+    #endif
 
     private var isConnected: Bool {
-        vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        vm.bleService.isWatchSessionReady
     }
 
     private var deviceName: String {
-        vm.bleService.connectedDevice?.deviceName ?? "SyncWatch Pro"
+        if let name = vm.bleService.connectedDevice?.deviceName, !name.isEmpty {
+            return name
+        }
+        #if TAMYRFLOW_BETA
+        if !vm.bleService.pairedDeviceName.isEmpty {
+            return vm.bleService.pairedDeviceName
+        }
+        #endif
+        return "SyncWatch Pro"
+    }
+
+    private var statusLabel: String {
+        #if TAMYRFLOW_BETA
+        vm.bleService.linkStatusLabel
+        #else
+        isConnected ? L10n.Profile.connected : L10n.Profile.disconnected
+        #endif
     }
 
     private var batteryPercent: Int? {
@@ -30,6 +56,9 @@ struct MyWatchPage: View {
     }
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -52,21 +81,32 @@ struct MyWatchPage: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
         .onAppear {
             vm.bleService.configureSDKIfNeeded()
             refreshSyncLabel()
             if isConnected {
                 // Battery only — do not start Veepoo daily dump here (crashes some bands).
+                #if TAMYRFLOW_BETA
+                readBatteryWhenFree()
+                #else
                 Task { await vm.bleService.readBatteryAsync() }
+                #endif
             }
         }
         .onChange(of: isConnected) { _, on in
             if on {
                 refreshSyncLabel()
+                #if TAMYRFLOW_BETA
+                readBatteryWhenFree()
+                #else
                 Task { await vm.bleService.readBatteryAsync() }
+                #endif
             }
         }
+        #if !TAMYRFLOW_BETA
         .fullScreenCover(isPresented: $showConnectFlow) {
             WatchConnectFlowView {
                 showConnectFlow = false
@@ -89,12 +129,42 @@ struct MyWatchPage: View {
         .navigationDestination(isPresented: $showDialInfo) {
             WatchFacesPageView()
         }
+        #endif
+        #if TAMYRFLOW_BETA
+        .alert(L10n.Watch.forgetConfirm, isPresented: $showForgetConfirm) {
+            Button(L10n.Watch.forgetAction, role: .destructive) {
+                vm.bleService.forgetPairedWatch()
+            }
+            Button(L10n.Watch.cancel, role: .cancel) {}
+        } message: {
+            Text(L10n.Watch.forgetConfirmBody)
+        }
+        #endif
     }
+
+    #if TAMYRFLOW_BETA
+    private func readBatteryWhenFree() {
+        // Only checks the gate: holding it could make an automatic sync skip its turn.
+        guard !vm.healthService.isExclusiveMeasuring, !WatchBleGate.isBusy else { return }
+        let ble = vm.bleService
+        Task { await ble.readBatteryAsync() }
+    }
+
+    private var autoConnectBinding: Binding<Bool> {
+        Binding(
+            get: { vm.bleService.autoConnectEnabled },
+            set: { vm.bleService.setAutoConnectEnabled($0) }
+        )
+    }
+    #endif
 
     // MARK: - Chrome
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -102,12 +172,13 @@ struct MyWatchPage: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
             Spacer()
             Text(L10n.Watch.screenTitle)
                 .font(AppFont.interBold(17))
                 .foregroundStyle(.white)
             Spacer()
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 
@@ -131,7 +202,7 @@ struct MyWatchPage: View {
                         Circle()
                             .fill(isConnected ? ProfileTheme.connected : AppTheme.danger)
                             .frame(width: 8, height: 8)
-                        Text(isConnected ? L10n.Profile.connected : L10n.Profile.disconnected)
+                        Text(statusLabel)
                             .font(AppFont.interBold(13))
                             .foregroundStyle(.white.opacity(0.85))
                     }
@@ -150,7 +221,15 @@ struct MyWatchPage: View {
                         .buttonStyle(.plain)
                     } else {
                         Button {
+                            #if TAMYRFLOW_BETA
+                            if vm.bleService.hasSavedPairing {
+                                vm.bleService.reconnectSavedWatch()
+                            } else {
+                                router?.present(.connectWatch)
+                            }
+                            #else
                             showConnectFlow = true
+                            #endif
                         } label: {
                             Text(L10n.Watch.connect)
                                 .font(AppFont.interBold(14))
@@ -161,6 +240,32 @@ struct MyWatchPage: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    #if TAMYRFLOW_BETA
+                    if vm.bleService.hasSavedPairing {
+                        Toggle(isOn: autoConnectBinding) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.Watch.autoConnect)
+                                    .font(AppFont.interBold(13))
+                                    .foregroundStyle(.white)
+                                Text(L10n.Watch.autoConnectSub)
+                                    .font(AppFont.interBold(11))
+                                    .foregroundStyle(ProfileTheme.muted)
+                            }
+                        }
+                        .tint(ProfileTheme.accent)
+
+                        Button {
+                            showForgetConfirm = true
+                        } label: {
+                            Text(L10n.Watch.forget)
+                                .font(AppFont.interBold(13))
+                                .foregroundStyle(AppTheme.danger)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    #endif
                 }
             }
 
@@ -185,9 +290,13 @@ struct MyWatchPage: View {
                     .font(AppFont.interBold(14))
                     .foregroundStyle(.white)
                 Spacer()
+                #if TAMYRFLOW_BETA
+                WatchSyncStatusView(showsPrefix: false, font: AppFont.interBold(12), color: ProfileTheme.muted)
+                #else
                 Text(lastSyncText.isEmpty ? "—" : lastSyncText)
                     .font(AppFont.interBold(12))
                     .foregroundStyle(ProfileTheme.muted)
+                #endif
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .foregroundStyle(ProfileTheme.muted)
             }
@@ -263,13 +372,25 @@ struct MyWatchPage: View {
                         asset: "GoalIconSteps",
                         title: L10n.Watch.featActivity,
                         sub: L10n.Watch.featActivitySub
-                    ) { showSteps = true }
+                    ) {
+#if TAMYRFLOW_BETA
+router?.switchTab(.activity)
+#else
+showSteps = true
+#endif
+}
                     featureTile(
                         systemImage: "heart.fill",
                         tint: .red,
                         title: L10n.Watch.featHeart,
                         sub: L10n.Watch.featHeartSub
-                    ) { showPulse = true }
+                    ) {
+#if TAMYRFLOW_BETA
+router?.push(.pulse)
+#else
+showPulse = true
+#endif
+}
                 }
             }
         }
@@ -332,9 +453,30 @@ struct MyWatchPage: View {
 
             VStack(spacing: 0) {
                 settingsRow(asset: "WatchIconFaces", title: L10n.Watch.setFaces, sub: nil) {
+                    #if TAMYRFLOW_BETA
+                    router?.push(.watchFaces)
+                    #else
                     showDialInfo = true
+                    #endif
                 }
                 divider
+                #if TAMYRFLOW_BETA
+                settingsRow(
+                    asset: "WatchIconBell",
+                    title: L10n.Notifications.title,
+                    sub: L10n.Nav.notificationsSub
+                ) {
+                    router?.push(.notifications)
+                }
+                divider
+                settingsRow(
+                    asset: "WatchIconSettings",
+                    title: L10n.Watch.setSync,
+                    sub: L10n.Watch.setSyncSub
+                ) {
+                    router?.push(.syncSettings)
+                }
+                #else
                 settingsRow(
                     asset: "WatchIconBell",
                     title: L10n.Watch.setNotifications,
@@ -350,6 +492,7 @@ struct MyWatchPage: View {
                 ) {
                     showSettings = true
                 }
+                #endif
             }
             .profileCard()
         }
@@ -384,13 +527,20 @@ struct MyWatchPage: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            #if TAMYRFLOW_BETA
+            .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
     }
 
     private func refreshSyncLabel() {
         let f = DateFormatter()
+        #if TAMYRFLOW_BETA
+        f.locale = Locale(identifier: LanguageStoreBootstrap.code)
+        #else
         f.locale = Locale(identifier: LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru")
+        #endif
         f.dateFormat = "HH:mm"
         if isConnected {
             lastSyncText = String(format: L10n.Watch.todayTime, f.string(from: Date()))

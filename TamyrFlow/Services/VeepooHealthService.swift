@@ -92,7 +92,11 @@ final class VeepooHealthService: ObservableObject {
     var isConnected: Bool {
         guard bleService.isSDKConfigured else { return false }
         guard let central = VPBleCentralManage.sharedBleManager() else { return false }
+        #if TAMYRFLOW_BETA
+        return central.isConnected && bleService.isWatchSessionReady
+        #else
         return central.isConnected
+        #endif
     }
 
     var supportsECG: Bool {
@@ -161,7 +165,10 @@ final class VeepooHealthService: ObservableObject {
     func ensureLiveMeasurementChannel() {
         guard isConnected else { return }
         guard !isExclusiveMeasuring else { return }
+        #if !TAMYRFLOW_BETA
+        // In Beta only the user turns automatic pulse on.
         setAutoHR(true)
+        #endif
     }
 
     /// Brief Auto-HR off→on to keep the health/SpO₂ pipe open on some bands. Restores `enabled` after ~200ms (matches Settings when passed from the view model).
@@ -186,7 +193,12 @@ final class VeepooHealthService: ObservableObject {
         if exclusiveMeasureDepth == 1 {
             isExclusiveMeasuring = true
             print("[Measure] exclusive BEGIN — AutoHR off, wait for idle")
+            #if TAMYRFLOW_BETA
+            // An automatic sync usually ends within seconds. New ones do not start while measuring.
+            await WatchMonitoringService.shared.pausePulseForMeasurement()
+            #else
             setAutoHR(false)
+            #endif
             forceIdleForPulseIfNeeded()
             await waitUntilOperationIdle(timeoutSeconds: 4)
             // Let the band drop busy state after step-poll / AutoHR traffic.
@@ -201,6 +213,13 @@ final class VeepooHealthService: ObservableObject {
         if exclusiveMeasureDepth == 0 {
             isExclusiveMeasuring = false
             print("[Measure] exclusive END")
+            #if TAMYRFLOW_BETA
+            Task {
+                // The stop command of the test goes first.
+                await waitUntilOperationIdle(timeoutSeconds: 5)
+                await WatchMonitoringService.shared.restorePulseIfNeeded()
+            }
+            #endif
         }
     }
 
@@ -208,8 +227,45 @@ final class VeepooHealthService: ObservableObject {
     func withExclusiveLiveMeasure<T>(_ body: () async -> T) async -> T {
         await beginExclusiveLiveMeasure()
         defer { endExclusiveLiveMeasure() }
+        #if TAMYRFLOW_BETA
+        defer { stopLiveCapture = nil }
+        #endif
         return await body()
     }
+
+    #if TAMYRFLOW_BETA
+    /// Ends the running live test through its own finish, which sends the SDK stop command.
+    private var stopLiveCapture: (() -> Void)?
+    private(set) var isLiveCaptureCancelled = false
+
+    func cancelLiveCapture() {
+        isLiveCaptureCancelled = true
+        liveCaptureCancels += 1
+        stopLiveCapture?()
+        stopLiveCapture = nil
+    }
+
+    /// A cancelled test may still be winding down. The next one waits for it, so the two never overlap.
+    private var runningUserMeasurements = 0
+
+    private var liveCaptureCancels = 0
+
+    /// False when the user cancelled while this measurement was waiting.
+    func beginUserMeasurement() async -> Bool {
+        let cancels = liveCaptureCancels
+        while runningUserMeasurements > 0 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard cancels == liveCaptureCancels else { return false }
+        runningUserMeasurements += 1
+        isLiveCaptureCancelled = false
+        return true
+    }
+
+    func endUserMeasurement() {
+        runningUserMeasurements = max(0, runningUserMeasurements - 1)
+    }
+    #endif
 
     /// Legacy dashboard entry — never runs AllData (SDK crash). Refreshes realtime steps only.
     func readAllDailyData() {
@@ -606,6 +662,14 @@ final class VeepooHealthService: ObservableObject {
                 cont.resume(returning: value)
             }
 
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
+
             manager?.veepooSDKTestHeartStart(true) { [weak self] state, value in
                 Task { @MainActor in
                     guard let self else { return }
@@ -677,6 +741,14 @@ final class VeepooHealthService: ObservableObject {
                 }
                 cont.resume(returning: value)
             }
+
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
 
             manager?.veepooSDKTestOxygenStart(true) { [weak self] state, value in
                 Task { @MainActor in
@@ -750,6 +822,14 @@ final class VeepooHealthService: ObservableObject {
                 cont.resume(returning: value)
             }
 
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
+
             manager?.veepooSDK_temperatureTestStart(true, result: { [weak self] state, enable, progress, temp, originalTemp in
                 Task { @MainActor in
                     guard let self, self.operation == .temperatureTest else { return }
@@ -822,6 +902,14 @@ final class VeepooHealthService: ObservableObject {
                 }
                 cont.resume(returning: value)
             }
+
+            #if TAMYRFLOW_BETA
+            if isLiveCaptureCancelled {
+                finish(nil)
+                return
+            }
+            stopLiveCapture = { finish(nil) }
+            #endif
 
             manager?.veepooSDKTestBloodStart(true, testMode: 0) { [weak self] testState, testProgress, highBlood, lowBlood in
                 Task { @MainActor in
@@ -1473,6 +1561,12 @@ final class VeepooHealthService: ObservableObject {
             lastError = L10n.Err.opBusy
             return false
         }
+        #if TAMYRFLOW_BETA
+        if WatchBleGate.isBusy {
+            lastError = L10n.Err.dailyBusy
+            return false
+        }
+        #endif
         operation = op
         lastError = nil
         return true

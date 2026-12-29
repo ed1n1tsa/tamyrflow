@@ -84,6 +84,22 @@ struct BloodGlucoseReading {
     var mmol: Double { Double(valueRaw) / 100.0 }
 }
 
+extension WatchLinkPhase {
+    var localizedLabel: String {
+        switch self {
+        case .bluetoothOff: return L10n.Link.bluetoothOff
+        case .unbound: return L10n.Link.unbound
+        case .searching: return L10n.Link.searching
+        case .connecting: return L10n.Link.connecting
+        case .authorizing: return L10n.Link.authorizing
+        case .connected: return L10n.Link.connected
+        case .recovering: return L10n.Link.recovering
+        case .userDisconnected: return L10n.Link.userDisconnected
+        case .failed: return L10n.Link.failed
+        }
+    }
+}
+
 extension DeviceConnectionStatus {
     var localizedLabel: String {
         switch self {

@@ -2,7 +2,7 @@ import Foundation
 
 enum PulseFormatters {
     static var locale: Locale {
-        Locale(identifier: LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru")
+        Locale(identifier: LanguageStoreBootstrap.code)
     }
 
     static func bpm(_ value: Double?) -> String {

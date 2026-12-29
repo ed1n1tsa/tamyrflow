@@ -7,8 +7,14 @@ struct NotificationsPage: View {
     @Environment(\.dismiss) private var dismiss
 
     @ObservedObject private var store = AppNotificationsStore.shared
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -23,8 +29,24 @@ struct NotificationsPage: View {
                     ScrollView(showsIndicators: false) {
                         LazyVStack(spacing: 10) {
                             ForEach(store.items) { item in
+                                #if TAMYRFLOW_BETA
+                                Button {
+                                    store.markRead(item.id)
+                                    switch item.kind {
+                                    case .watch: router?.push(.myWatch)
+                                    case .sync: router?.push(.syncSettings)
+                                    case .goal: router?.switchTab(.goals)
+                                    case .measure: router?.switchTab(.metrics)
+                                    case .system: break
+                                    }
+                                } label: {
+                                    notificationRow(item)
+                                }
+                                .buttonStyle(.plain)
+                                #else
                                 notificationRow(item)
                                     .onTapGesture { store.markRead(item.id) }
+                                #endif
                             }
                         }
                         .padding(.horizontal, ProfileTheme.contentInset)
@@ -35,21 +57,25 @@ struct NotificationsPage: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
         .onAppear {
-            let connected = vm.bleService.connectionStatus == .connected
-                || vm.bleService.connectionStatus == .verified
+            let connected = vm.bleService.isWatchSessionReady
             let name = vm.currentDeviceName
             store.refreshContextual(
                 watchConnected: connected,
                 deviceName: (name == "-" || name.isEmpty) ? nil : name,
-                lastSyncAt: vm.healthService.lastDailySyncAt
+                lastSyncAt: vm.lastWatchSyncAt
             )
         }
     }
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -57,6 +83,7 @@ struct NotificationsPage: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
 
             Spacer()
 
@@ -74,7 +101,13 @@ struct NotificationsPage: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
+                    #if TAMYRFLOW_BETA
+                    .tapTarget()
+                    #endif
             }
+            #if TAMYRFLOW_BETA
+            .accessibilityLabel(L10n.Nav.more)
+            #endif
         }
     }
 
@@ -115,9 +148,15 @@ struct NotificationsPage: View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                     Spacer(minLength: 8)
+                    #if TAMYRFLOW_BETA
+                    Text(Self.localizedRelative(item.createdAt))
+                        .font(AppFont.interBold(11))
+                        .foregroundStyle(ProfileTheme.muted)
+                    #else
                     Text(Self.relativeTime.localizedString(for: item.createdAt, relativeTo: Date()))
                         .font(AppFont.interBold(11))
                         .foregroundStyle(ProfileTheme.muted)
+                    #endif
                 }
                 Text(item.body)
                     .font(AppFont.interBold(12))
@@ -146,6 +185,13 @@ struct NotificationsPage: View {
         )
     }
 
+    #if TAMYRFLOW_BETA
+    private static func localizedRelative(_ date: Date) -> String {
+        relativeTime.locale = Locale(identifier: LanguageStoreBootstrap.code)
+        return relativeTime.localizedString(for: date, relativeTo: Date())
+    }
+    #endif
+
     private static let relativeTime: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .short
@@ -157,8 +203,14 @@ struct NotificationsPage: View {
 struct NotificationsBellButton: View {
     @ObservedObject private var store = AppNotificationsStore.shared
     var action: () -> Void
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "bell.fill")
@@ -181,6 +233,9 @@ struct NotificationsBellButton: View {
             }
         }
         .buttonStyle(.plain)
+        #if TAMYRFLOW_BETA
+        .tapTarget()
+        #endif
         .accessibilityLabel(L10n.Notifications.title)
         .accessibilityValue(
             store.unreadCount > 0

@@ -1,3 +1,4 @@
+import Auth
 import Combine
 import Foundation
 import Supabase
@@ -45,10 +46,7 @@ final class VitalMetricService: ObservableObject {
     }
 
     var isWatchConnected: Bool {
-        switch ble.connectionStatus {
-        case .connected, .verified: return true
-        default: return false
-        }
+        ble.isWatchSessionReady
     }
 
     var lastMeasurement: VitalMeasurement? {
@@ -63,7 +61,35 @@ final class VitalMetricService: ObservableObject {
         await refresh()
     }
 
+    #if TAMYRFLOW_BETA
+    private var requests = LatestRequest()
+    private var day = DayAnchor()
+    private var throttle = RefreshThrottle(interval: 30)
+
+    var isMeasuring: Bool { syncState == .loading && overlayMode == .measure }
+
+    func refreshIfStale() async {
+        if let today = day.advance(rangeEnd) {
+            rangeEnd = today
+            await refresh()
+            return
+        }
+        guard throttle.shouldRun() else { return }
+        await refresh()
+    }
+
+    /// Stops the sensor through the existing SDK stop command and drops the result.
+    func cancelMeasurement() {
+        guard isMeasuring else { return }
+        health.cancelLiveCapture()
+        syncState = .idle
+    }
+    #endif
+
     func refresh() async {
+        #if TAMYRFLOW_BETA
+        _ = throttle.shouldRun(force: true)
+        #endif
         guard auth.session?.user.id != nil else {
             measurements = []
             chartPoints = []
@@ -172,6 +198,10 @@ final class VitalMetricService: ObservableObject {
 
         overlayMode = .measure
         syncState = .loading
+        #if TAMYRFLOW_BETA
+        guard await health.beginUserMeasurement() else { return }
+        defer { health.endUserMeasurement() }
+        #endif
         let watchdog = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 55_000_000_000)
             if case .loading = self.syncState, self.overlayMode == .measure {
@@ -234,6 +264,9 @@ final class VitalMetricService: ObservableObject {
                 sample = nil
             }
 
+            #if TAMYRFLOW_BETA
+            if health.isLiveCaptureCancelled { return }
+            #endif
             guard let sample else {
                 lastSyncDebug = parts.joined(separator: " · ")
                 print("[VitalMetric] \(lastSyncDebug)")
@@ -253,6 +286,16 @@ final class VitalMetricService: ObservableObject {
             parts.append("insert: \(inserted)")
             await loadFromSupabase()
             rebuildDerived()
+            #if TAMYRFLOW_BETA
+            if kind != .steps, kind != .sleep {
+                MetricHistorySyncService.shared.noteManualSample(
+                    metric: kind.metricKey,
+                    value: sample.value,
+                    secondary: sample.secondary,
+                    recordedAt: sample.date
+                )
+            }
+            #endif
             lastSyncDebug = parts.joined(separator: " · ")
             print("[VitalMetric] \(lastSyncDebug)")
 
@@ -307,6 +350,9 @@ final class VitalMetricService: ObservableObject {
 
     private func loadFromSupabase() async {
         guard let uid = auth.session?.user.id else { return }
+        #if TAMYRFLOW_BETA
+        let token = requests.begin()
+        #endif
         let cal = Calendar.current
         let fetchStart = cal.date(byAdding: .day, value: -period.dayCount, to: rangeStart) ?? rangeStart
         let endExclusive = cal.date(byAdding: .day, value: 1, to: rangeEnd) ?? rangeEnd.addingTimeInterval(86_400)
@@ -322,6 +368,23 @@ final class VitalMetricService: ObservableObject {
         }
 
         do {
+            #if TAMYRFLOW_BETA
+            let newestFirst: [Row] = try await PagedQuery.rows { first, last in
+                let response: PostgrestResponse<[Row]> = try await auth.client
+                    .from("measurements")
+                    .select("id,value,value_secondary,recorded_at,source")
+                    .eq("user_id", value: uid.uuidString)
+                    .eq("metric", value: kind.metricKey)
+                    .gte("recorded_at", value: iso.string(from: fetchStart))
+                    .lt("recorded_at", value: iso.string(from: endExclusive))
+                    .order("recorded_at", ascending: false)
+                    .order("id", ascending: false)
+                    .range(from: first, to: last)
+                    .execute()
+                return response.value
+            }
+            let rows = Array(newestFirst.reversed())
+            #else
             let response: PostgrestResponse<[Row]> = try await auth.client
                 .from("measurements")
                 .select("id,value,value_secondary,recorded_at,source")
@@ -331,8 +394,13 @@ final class VitalMetricService: ObservableObject {
                 .lt("recorded_at", value: iso.string(from: endExclusive))
                 .order("recorded_at", ascending: true)
                 .execute()
+            let rows = response.value
+            #endif
 
-            measurements = response.value.compactMap { row in
+            #if TAMYRFLOW_BETA
+            guard requests.isCurrent(token) else { return }
+            #endif
+            measurements = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 let source = PulseSource(rawValue: row.source) ?? .manual
                 return VitalMeasurement(
@@ -345,6 +413,13 @@ final class VitalMetricService: ObservableObject {
                 )
             }
         } catch {
+            #if TAMYRFLOW_BETA
+            guard requests.isCurrent(token) else { return }
+            #endif
+            #if TAMYRFLOW_BETA
+            // Keep what is already shown when the network is lost.
+            if RequestCancellation.isCancellation(error) || !measurements.isEmpty { return }
+            #endif
             lastError = error.localizedDescription
             measurements = []
         }
@@ -474,6 +549,13 @@ final class VitalMetricService: ObservableObject {
         deviceLabel: String
     ) async -> Int {
         guard let uid = auth.session?.user.id else { return 0 }
+        #if TAMYRFLOW_BETA
+        if kind == .steps {
+            // Steps have one row per day. A sample per refresh would add a row each time.
+            await WatchMetricsBridge.persistBandDayTotals(auth: auth, steps: Int(value), caloriesKcal: nil, sleepMinutes: nil)
+            return 1
+        }
+        #endif
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 

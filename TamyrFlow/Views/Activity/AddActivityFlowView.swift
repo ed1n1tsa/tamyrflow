@@ -14,8 +14,28 @@ struct AddActivityFlowView: View {
     @State private var showDatePicker = false
 
     private let totalSteps = 4
+    #if TAMYRFLOW_BETA
+    @State private var initialDraft: ActivityDraft?
+    @State private var confirmDiscard = false
+    @FocusState private var isSearchFocused: Bool
+
+    private func requestClose() {
+        if let initialDraft, initialDraft != draft {
+            confirmDiscard = true
+        } else {
+            onDismiss()
+        }
+    }
+    #endif
+
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             GoalsBackgroundView()
 
@@ -40,6 +60,11 @@ struct AddActivityFlowView: View {
                         .padding(.top, 18)
                         .padding(.bottom, 20)
                     }
+                    #if TAMYRFLOW_BETA
+                    .id(step)
+                    .scrollDismissesKeyboard(.interactively)
+                    .transition(.opacity)
+                #endif
 
                     if let localError {
                         Text(localError)
@@ -54,13 +79,28 @@ struct AddActivityFlowView: View {
                 }
             }
         }
+        #if TAMYRFLOW_BETA
+        .onAppear { if initialDraft == nil { initialDraft = draft } }
+        .keyboardDoneButton()
+        .preferredColorScheme(.dark)
+        .unsavedChangesDialog(isPresented: $confirmDiscard, discard: onDismiss)
+        #endif
         .sheet(isPresented: $showDatePicker) {
             NavigationStack {
+                Group {
+                #if TAMYRFLOW_BETA
+                DatePicker("", selection: $draft.startedAt, in: ...Date())
+                    .datePickerStyle(.graphical)
+                    .tint(ProfileTheme.accent)
+                    .padding()
+                #else
                 DatePicker("", selection: $draft.startedAt)
                     .datePickerStyle(.graphical)
                     .tint(ProfileTheme.accent)
                     .padding()
-                    .navigationTitle(L10n.Activity.dateTime)
+                #endif
+                }
+                .navigationTitle(L10n.Activity.dateTime)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -77,6 +117,12 @@ struct AddActivityFlowView: View {
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppBackButton {
+                Keyboard.hide()
+                if step == 1 { requestClose() } else { AppMotion.run { step -= 1 } }
+            }
+            #else
             Button {
                 if step == 1 { onDismiss() } else { step -= 1 }
             } label: {
@@ -86,13 +132,18 @@ struct AddActivityFlowView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
 
             Spacer()
             Text(L10n.Activity.addTitle)
                 .font(AppFont.interBold(17))
                 .foregroundStyle(.white)
             Spacer()
+            #if TAMYRFLOW_BETA
+            AppBackButton(systemImage: "xmark", label: L10n.Nav.close) { requestClose() }
+            #else
             Color.clear.frame(width: 36, height: 36)
+            #endif
         }
     }
 
@@ -149,6 +200,11 @@ struct AddActivityFlowView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(ProfileTheme.muted)
                 TextField(L10n.Activity.searchPlaceholder, text: $query)
+                    #if TAMYRFLOW_BETA
+                    .focused($isSearchFocused)
+                    .submitLabel(.search)
+                    .onSubmit { isSearchFocused = false }
+                #endif
                     .foregroundStyle(.white)
             }
             .padding(12)
@@ -360,6 +416,9 @@ struct AddActivityFlowView: View {
                 showSuccess = false
                 step = 1
                 draft = ActivityDraft()
+                #if TAMYRFLOW_BETA
+                initialDraft = draft
+                #endif
             } label: {
                 Text(L10n.Activity.addAnother)
                     .font(AppFont.interBold(15))
@@ -397,7 +456,12 @@ struct AddActivityFlowView: View {
     private func goNext() async {
         localError = nil
         if step < totalSteps {
+            #if TAMYRFLOW_BETA
+            Keyboard.hide()
+            AppMotion.run { step += 1 }
+            #else
             step += 1
+            #endif
             return
         }
         isSaving = true
@@ -456,7 +520,11 @@ struct AddActivityFlowView: View {
 
     private func dateLabel(_ date: Date) -> String {
         let f = DateFormatter()
+        #if TAMYRFLOW_BETA
+        f.locale = Locale(identifier: LanguageStoreBootstrap.code)
+        #else
         f.locale = Locale(identifier: LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru")
+        #endif
         if Calendar.current.isDateInToday(date) {
             f.dateFormat = "d MMMM"
             return String(format: L10n.Activity.todayDate, f.string(from: date))

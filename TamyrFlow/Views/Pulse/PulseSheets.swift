@@ -29,7 +29,14 @@ struct PulseInfoSheet: View {
     var onSupport: (() -> Void)?
     var onDismiss: () -> Void
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

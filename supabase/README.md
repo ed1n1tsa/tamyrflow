@@ -5,6 +5,7 @@ Course **A** schema: personal wellness only — no doctor/patient roles.
 ## Layout
 
 - `migrations/` — ordered SQL applied to a fresh Supabase project
+- [HRV, Beta 22](HRV.md) — apply the standalone migration manually and verify RLS and synchronization.
 
 ## Apply migrations (requires elevated access)
 

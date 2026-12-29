@@ -6,6 +6,14 @@ enum L10n {
         LanguageStoreBootstrap.bundle.localizedString(forKey: key, value: key, table: "Localizable")
     }
 
+    static var durationFormatter: DurationFormatter {
+        DurationFormatter(
+            hours: tr("duration_hours_format"),
+            minutes: tr("duration_minutes_format"),
+            hoursAndMinutes: tr("duration_hours_minutes_format")
+        )
+    }
+
     enum Home {
         static var tagline: String { tr("home_tagline") }
         static var watchConnected: String { tr("home_watch_connected") }
@@ -27,6 +35,10 @@ enum L10n {
         static var sleep: String { tr("home_sleep") }
         static var sleepToday: String { tr("home_sleep_today") }
         static var sleepDurationFormat: String { tr("home_sleep_duration_format") }
+        static var syncRunning: String { tr("home_sync_running") }
+        static var syncPartialFormat: String { tr("home_sync_partial_format") }
+        static var syncFailedFormat: String { tr("home_sync_failed_format") }
+        static var sleepSyncWatch: String { tr("home_sleep_sync_watch") }
         static var activity: String { tr("home_activity") }
         static var periodDay: String { tr("home_period_day") }
         static var periodWeek: String { tr("home_period_week") }
@@ -38,6 +50,21 @@ enum L10n {
         static var activityWeekTotalFormat: String { tr("home_activity_week_total_format") }
         static var activityMonthTotalFormat: String { tr("home_activity_month_total_format") }
         static var activityMonthSummaryFormat: String { tr("home_activity_month_summary_format") }
+        static var notifications: String { tr("home_notifications") }
+        static var watchFallback: String { tr("home_watch_fallback") }
+        static var syncAt: String { tr("home_sync_at") }
+        static var syncUnknown: String { tr("home_sync_unknown") }
+        static var hourlyUnavailable: String { tr("home_hourly_unavailable") }
+        static var dayTotalCaption: String { tr("home_day_total_caption") }
+        static var totalDay: String { tr("home_total_day") }
+        static var totalWeek: String { tr("home_total_week") }
+        static var totalMonth: String { tr("home_total_month") }
+        static var stepsDetails: String { tr("home_steps_details") }
+        static var stepOne: String { tr("home_step_one") }
+        static var stepFew: String { tr("home_step_few") }
+        static var stepMany: String { tr("home_step_many") }
+        static var distanceUnit: String { tr("home_distance_unit") }
+        static var calorieUnit: String { tr("home_calorie_unit") }
         static var weekdayMon: String { tr("home_weekday_mon") }
         static var weekdayTue: String { tr("home_weekday_tue") }
         static var weekdayWed: String { tr("home_weekday_wed") }
@@ -383,46 +410,227 @@ enum L10n {
     #if DEBUG || TAMYRFLOW_BETA
     enum SleepScreen {
         static var title: String { tr("sleep_screen_title") }
-        static var date: String { tr("sleep_screen_date") }
-        static var sync: String { tr("sleep_screen_sync") }
-        static var statusTitle: String { tr("sleep_screen_status_title") }
-        static var noData: String { tr("sleep_screen_no_data") }
-        static var notLoaded: String { tr("sleep_screen_not_loaded") }
-        static var syncError: String { tr("sleep_screen_sync_error") }
+        static var back: String { tr("sleep_screen_back") }
+        static var previousDay: String { tr("sleep_screen_previous_day") }
+        static var nextDay: String { tr("sleep_screen_next_day") }
+        static var pickDate: String { tr("sleep_screen_pick_date") }
+        static var done: String { tr("sleep_screen_done") }
         static var duration: String { tr("sleep_screen_duration") }
         static var fallAsleep: String { tr("sleep_screen_fall_asleep") }
         static var wake: String { tr("sleep_screen_wake") }
         static var deep: String { tr("sleep_screen_deep") }
         static var light: String { tr("sleep_screen_light") }
         static var rem: String { tr("sleep_screen_rem") }
-        static var awakeMinutes: String { tr("sleep_screen_awake_minutes") }
+        static var awake: String { tr("sleep_screen_awake") }
+        static var insomnia: String { tr("sleep_screen_insomnia") }
         static var awakenings: String { tr("sleep_screen_awakenings") }
+        static var stages: String { tr("sleep_screen_stages") }
         static var chart: String { tr("sleep_screen_chart") }
-        static var noChart: String { tr("sleep_screen_no_chart") }
-        static var chartLegend: String { tr("sleep_screen_chart_legend") }
+        static var chartHint: String { tr("sleep_screen_chart_hint") }
+        static var distribution: String { tr("sleep_screen_distribution") }
+        static var distributionNote: String { tr("sleep_screen_distribution_note") }
+        static var noValue: String { tr("sleep_screen_no_value") }
+        static var emptyTitle: String { tr("sleep_screen_empty_title") }
+        static var emptyBody: String { tr("sleep_screen_empty_body") }
+        static var refresh: String { tr("sleep_screen_refresh") }
+        static var refreshing: String { tr("sleep_screen_refreshing") }
+        static var neverUpdated: String { tr("sleep_screen_never_updated") }
+        static var updatedToday: String { tr("sleep_screen_updated_today") }
+        static var updatedYesterday: String { tr("sleep_screen_updated_yesterday") }
+        static var updatedOn: String { tr("sleep_screen_updated_on") }
+        static var refreshFailed: String { tr("sleep_screen_refresh_failed") }
+        static var session: String { tr("sleep_screen_session") }
 
-        static func minutes(_ value: Int) -> String {
-            String(format: tr("sleep_screen_minutes_format"), value)
-        }
-
-        static func status(_ status: BetaSleepSyncService.Status) -> String {
-            switch status {
-            case .idle: return tr("sleep_status_idle")
-            case .syncing: return tr("sleep_status_syncing")
-            case .success: return tr("sleep_status_success")
-            case .noData: return tr("sleep_status_no_data")
-            case .failed: return tr("sleep_status_failed")
-            case .timeout: return tr("sleep_status_timeout")
-            case .disconnected: return tr("sleep_status_disconnected")
-            case .refused: return tr("sleep_status_refused")
+        static func stage(_ stage: SleepStage) -> String {
+            switch stage {
+            case .awake: return awake
+            case .insomnia: return insomnia
+            case .rem: return rem
+            case .light: return light
+            case .deep: return deep
             }
         }
     }
+
+    #if TAMYRFLOW_BETA
+    enum Nav {
+        static var acceptTerms: String { tr("nav_accept_terms") }
+        static var back: String { tr("nav_back") }
+        static var cancel: String { tr("nav_cancel") }
+        static var cancelMeasurement: String { tr("nav_cancel_measurement") }
+        static var cancelRecovery: String { tr("nav_cancel_recovery") }
+        static var cancelRecoveryTitle: String { tr("nav_cancel_recovery_title") }
+        static var close: String { tr("nav_close") }
+        static var codeExpired: String { tr("nav_code_expired") }
+        static var codePlaceholder: String { tr("nav_code_placeholder") }
+        static var collapse: String { tr("nav_collapse") }
+        static var continueAction: String { tr("nav_continue_action") }
+        static var deleteGoalTitle: String { tr("nav_delete_goal_title") }
+        static var discard: String { tr("nav_discard") }
+        static var done: String { tr("nav_done") }
+        static var expandChart: String { tr("nav_expand_chart") }
+        static var hidePassword: String { tr("nav_hide_password") }
+        static var keepEditing: String { tr("nav_keep_editing") }
+        static var keepMeasuring: String { tr("nav_keep_measuring") }
+        static var leaveMeasurementBody: String { tr("nav_leave_measurement_body") }
+        static var leaveMeasurementTitle: String { tr("nav_leave_measurement_title") }
+        static var more: String { tr("nav_more") }
+        static var networkError: String { tr("nav_network_error") }
+        static var notificationsSub: String { tr("nav_notifications_sub") }
+        static var passwordHint: String { tr("nav_password_hint") }
+        static var passwordSaved: String { tr("nav_password_saved") }
+        static var profileErrorBody: String { tr("nav_profile_error_body") }
+        static var profileErrorTitle: String { tr("nav_profile_error_title") }
+        static var recoveryEmailHint: String { tr("nav_recovery_email_hint") }
+        static var retry: String { tr("nav_retry") }
+        static var save: String { tr("nav_save") }
+        static var searchAgain: String { tr("nav_search_again") }
+        static var searchHelp: String { tr("nav_search_help") }
+        static var secondsFormat: String { tr("nav_seconds_format") }
+        static var sendCode: String { tr("nav_send_code") }
+        static var showPassword: String { tr("nav_show_password") }
+        static var stopAndLeave: String { tr("nav_stop_and_leave") }
+        static var tooManyRequests: String { tr("nav_too_many_requests") }
+        static var unsavedBody: String { tr("nav_unsaved_body") }
+        static var unsavedTitle: String { tr("nav_unsaved_title") }
+        static var watchBusy: String { tr("nav_watch_busy") }
+    }
+    #endif
+
+    #if TAMYRFLOW_BETA
+    enum Monitoring {
+        static var section: String { tr("monitoring_section") }
+        static var intro: String { tr("monitoring_intro") }
+        static var notConnected: String { tr("monitoring_not_connected") }
+        static var notRead: String { tr("monitoring_not_read") }
+        static var notConfirmed: String { tr("monitoring_not_confirmed") }
+        static var interval: String { tr("monitoring_interval") }
+        static var minutesFormat: String { tr("monitoring_minutes_format") }
+        static var wear: String { tr("monitoring_wear") }
+
+        static func title(_ metric: WatchMonitoringService.Metric) -> String {
+            switch metric {
+            case .heartRate: return tr("monitoring_heart_rate")
+            case .temperature: return tr("monitoring_temperature")
+            case .bloodOxygen: return tr("monitoring_oxygen")
+            case .bloodPressure: return tr("monitoring_pressure")
+            }
+        }
+
+        static func state(_ state: WatchMonitoringLogic.SwitchState) -> String {
+            switch state {
+            case .enabled: return tr("monitoring_state_on")
+            case .disabled: return tr("monitoring_state_off")
+            case .unsupported: return tr("monitoring_state_unsupported")
+            case .unknown, .timeout: return tr("monitoring_state_unknown")
+            }
+        }
+    }
+    #endif
+
+    #if TAMYRFLOW_BETA
+    enum MetricDetail {
+        static var percent: String { tr("metric_unit_percent") }
+        static var pickDate: String { tr("metric_pick_date") }
+        static var noMeasurements: String { tr("metric_no_measurements") }
+        static var backToLatest: String { tr("metric_back_to_latest") }
+        static var atTime: String { tr("metric_at_time") }
+        static var dayAverage: String { tr("metric_day_average") }
+        static var dayTotal: String { tr("metric_day_total") }
+        static var seeAll: String { tr("metric_see_all") }
+        static var done: String { tr("metric_done") }
+        static var systolic: String { tr("metric_systolic") }
+        static var diastolic: String { tr("metric_diastolic") }
+        static var stepsTotal: String { tr("metric_steps_total") }
+        static var stepsDayAverage: String { tr("metric_steps_day_average") }
+        static var stepsDayMaximum: String { tr("metric_steps_day_maximum") }
+        static var stepsHourAverage: String { tr("metric_steps_hour_average") }
+        static var stepsHourMaximum: String { tr("metric_steps_hour_maximum") }
+        static var stepsGoal: String { tr("metric_steps_goal") }
+        static var measureSpo2: String { tr("metric_measure_spo2") }
+        static var historyTitle: String { tr("metric_history_title") }
+        static var weekAverage: String { tr("metric_week_average") }
+        static var monthAverage: String { tr("metric_month_average") }
+    }
+
+    enum HRV {
+        static var title: String { tr("hrv_title") }
+        static var unit: String { tr("hrv_unit") }
+        static var msFormat: String { tr("hrv_ms_format") }
+        static var emptyHint: String { tr("hrv_empty_hint") }
+        static var emptyPeriod: String { tr("hrv_empty_period") }
+        static var periodAverage: String { tr("hrv_period_average") }
+        static var changeFormat: String { tr("hrv_change_format") }
+        static var chartHint: String { tr("hrv_chart_hint") }
+        static var dailyHint: String { tr("hrv_daily_hint") }
+        static var dayAverageFormat: String { tr("hrv_day_average_format") }
+        static var previous: String { tr("hrv_previous") }
+        static var next: String { tr("hrv_next") }
+        static var average: String { tr("hrv_average") }
+        static var minimum: String { tr("hrv_minimum") }
+        static var maximum: String { tr("hrv_maximum") }
+        static var count: String { tr("hrv_count") }
+        static var dayAverage: String { tr("hrv_day_average") }
+        static var nightAverage: String { tr("hrv_night_average") }
+        static var aboutTitle: String { tr("hrv_about_title") }
+        static var aboutBody: String { tr("hrv_about_body") }
+        static var monitoring: String { tr("hrv_monitoring") }
+    }
+    #endif
+
+    #if TAMYRFLOW_BETA
+    enum HRVDiag {
+        static var title: String { tr("hrv_diag_title") }
+        static var entrySub: String { tr("hrv_diag_entry_sub") }
+        static var intro: String { tr("hrv_diag_intro") }
+        static var noDevice: String { tr("hrv_diag_no_device") }
+        static var readFailed: String { tr("hrv_diag_read_failed") }
+        static var offline: String { tr("hrv_diag_offline") }
+        static var support: String { tr("hrv_diag_support") }
+        static var supported: String { tr("hrv_diag_supported") }
+        static var unsupported: String { tr("hrv_diag_unsupported") }
+        static var unknown: String { tr("hrv_diag_unknown") }
+        static var none: String { tr("hrv_diag_none") }
+        static var hrvSwitch: String { tr("hrv_diag_hrv_switch") }
+        static var dayCountFormat: String { tr("hrv_diag_day_count_format") }
+        static var last: String { tr("hrv_diag_last") }
+        static var lastTime: String { tr("hrv_diag_last_time") }
+        static var minimum: String { tr("hrv_diag_minimum") }
+        static var maximum: String { tr("hrv_diag_maximum") }
+        static var average: String { tr("hrv_diag_average") }
+        static var interval: String { tr("hrv_diag_interval") }
+        static var daytime: String { tr("hrv_diag_daytime") }
+        static var nighttime: String { tr("hrv_diag_nighttime") }
+        static var msFormat: String { tr("hrv_diag_ms_format") }
+        static var metricNote: String { tr("hrv_diag_metric_note") }
+        static var stress: String { tr("hrv_diag_stress") }
+        static var stressSwitch: String { tr("hrv_diag_stress_switch") }
+        static var stressRecords: String { tr("hrv_diag_stress_records") }
+        static var stressCountFormat: String { tr("hrv_diag_stress_count_format") }
+        static var refresh: String { tr("hrv_diag_refresh") }
+        static var readAtFormat: String { tr("hrv_diag_read_at_format") }
+    }
+    #endif
 
     enum BetaTest {
         static var section: String { tr("beta_test_section") }
         static var share: String { tr("beta_test_share") }
         static var shareSub: String { tr("beta_test_share_sub") }
+        static var bleReport: String { tr("beta_test_ble_report") }
+        static var bleReportSub: String { tr("beta_test_ble_report_sub") }
+        static var fullSync: String { tr("beta_full_sync") }
+        static var fullSyncSub: String { tr("beta_full_sync_sub") }
+        static var fullSyncRunning: String { tr("beta_full_sync_running") }
+        static var fullSyncComplete: String { tr("beta_full_sync_complete") }
+        static var fullSyncPartial: String { tr("beta_full_sync_partial") }
+        static var fullSyncTimeout: String { tr("beta_full_sync_timeout") }
+        static var fullSyncFailed: String { tr("beta_full_sync_failed") }
+        static var autoSync: String { tr("beta_auto_sync") }
+        static var autoSyncSub: String { tr("beta_auto_sync_sub") }
+        static var autoSyncPaused: String { tr("beta_auto_sync_paused") }
+        static var manualStore: String { tr("beta_manual_store") }
+        static var manualStoreSub: String { tr("beta_manual_store_sub") }
+        static var manualStoreFoundFormat: String { tr("beta_manual_store_found_format") }
     }
     #endif
 
@@ -585,6 +793,18 @@ enum L10n {
         static var sleepSub: String { tr("hub_sleep_sub") }
         static var vitals: String { tr("hub_vitals") }
         static var vitalsSub: String { tr("hub_vitals_sub") }
+    }
+
+    enum Link {
+        static var bluetoothOff: String { tr("link_bluetooth_off") }
+        static var unbound: String { tr("link_unbound") }
+        static var searching: String { tr("link_searching") }
+        static var connecting: String { tr("link_connecting") }
+        static var authorizing: String { tr("link_authorizing") }
+        static var connected: String { tr("link_connected") }
+        static var recovering: String { tr("link_recovering") }
+        static var userDisconnected: String { tr("link_user_disconnected") }
+        static var failed: String { tr("link_failed") }
     }
 
     enum Conn {
@@ -760,6 +980,13 @@ enum L10n {
         static var screenTitle: String { tr("watch_screen_title") }
         static var connect: String { tr("watch_connect") }
         static var disconnect: String { tr("watch_disconnect") }
+        static var forget: String { tr("watch_forget") }
+        static var forgetConfirm: String { tr("watch_forget_confirm") }
+        static var forgetConfirmBody: String { tr("watch_forget_confirm_body") }
+        static var forgetAction: String { tr("watch_forget_action") }
+        static var cancel: String { tr("watch_cancel") }
+        static var autoConnect: String { tr("watch_auto_connect") }
+        static var autoConnectSub: String { tr("watch_auto_connect_sub") }
         static var lastSync: String { tr("watch_last_sync") }
         static var battery: String { tr("watch_battery") }
         static var todayTime: String { tr("watch_today_time") }
@@ -964,6 +1191,23 @@ enum L10n {
         static var screenTitle: String { tr("ind_screen_title") }
         static var subtitle: String { tr("ind_subtitle") }
         static var pickDate: String { tr("ind_pick_date") }
+        static var periodAverages: String { tr("ind_period_averages") }
+        static var averagePeriod: String { tr("ind_average_period") }
+        static var coverageFormat: String { tr("ind_coverage_format") }
+        static var noPeriodData: String { tr("ind_no_period_data") }
+        static var previousPeriod: String { tr("ind_previous_period") }
+        static var change: String { tr("ind_change") }
+        static var noChange: String { tr("ind_no_change") }
+        static var notEnoughCompare: String { tr("ind_not_enough_compare") }
+        static var expand: String { tr("ind_expand") }
+        static var collapse: String { tr("ind_collapse") }
+        static var morePulse: String { tr("ind_more_pulse") }
+        static var moreOxygen: String { tr("ind_more_oxygen") }
+        static var moreTemperature: String { tr("ind_more_temperature") }
+        static var morePressure: String { tr("ind_more_pressure") }
+        static var moreHRV: String { tr("ind_more_hrv") }
+        static var moreSteps: String { tr("ind_more_steps") }
+        static var moreSleep: String { tr("ind_more_sleep") }
         static var trendAvg: String { tr("ind_trend_avg") }
         static var sleepValueFormat: String { tr("ind_sleep_value_format") }
         static var period7: String { tr("ind_period_7") }

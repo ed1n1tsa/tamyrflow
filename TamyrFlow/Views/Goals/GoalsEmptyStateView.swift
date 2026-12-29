@@ -5,7 +5,14 @@ struct GoalsEmptyStateView: View {
 
     private let previewCategories: [GoalCategory] = [.steps, .activity, .weight]
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         VStack(spacing: 0) {
             Text(L10n.Goals.screenTitle)
                 .font(AppFont.interBold(28))

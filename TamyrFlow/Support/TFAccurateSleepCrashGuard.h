@@ -20,4 +20,14 @@ void TFEndControlledAccurateSleepParse(void);
 
 BOOL TFIsControlledAccurateSleepParseActive(void);
 
+/// YES when every handler that AllData needs has the argument types the stubs were written for.
+BOOL TFAllDataHandlerSignaturesMatch(void);
+
+void TFResetDayHandlerCounters(void);
+
+/// `name=forwarded/dropped/exceptions` per day handler. Contains packet counts only.
+NSString *TFDayHandlerReport(void);
+
+NSInteger TFDayHandlerExceptionCount(void);
+
 NS_ASSUME_NONNULL_END

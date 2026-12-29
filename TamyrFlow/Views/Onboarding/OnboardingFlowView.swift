@@ -19,6 +19,81 @@ struct OnboardingFlowView: View {
     @State private var isAccepted = false
     @State private var forgotEmail = ""
 
+    #if TAMYRFLOW_BETA
+    @State private var loginEmail = ""
+    @State private var cameFromWelcome = !OnboardingStorage.hasCompleted
+
+    var body: some View {
+        let _ = language.revision
+        ZStack {
+            if auth.isRecoveringPassword || step == .forgotPassword {
+                PasswordRecoveryView(
+                    initialEmail: forgotEmail,
+                    onFinish: {
+                        finish()
+                        step = .login
+                    },
+                    onCancel: {
+                        auth.lastError = nil
+                        AppMotion.run { step = .login }
+                    }
+                )
+                .transition(.opacity)
+            } else {
+                switch step {
+                case .importantInfo:
+                    ImportantInfoView(
+                        isAccepted: $isAccepted,
+                        onNext: {
+                            guard isAccepted else { return }
+                            AppMotion.run { step = .welcome }
+                        }
+                    )
+                    .transition(.opacity)
+                case .welcome:
+                    WelcomeStartView {
+                        AppMotion.run { step = .login }
+                    }
+                    .overlay(alignment: .bottom) {
+                        Button(L10n.Nav.back) { AppMotion.run { step = .importantInfo } }
+                            .font(AppFont.interBold(14))
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 88, minHeight: 44)
+                            .padding(.bottom, 12)
+                    }
+                    .transition(.opacity)
+                case .register:
+                    RegisterView(
+                        onRegistered: finish,
+                        onHaveAccount: {
+                            auth.lastError = nil
+                            AppMotion.run { step = .login }
+                        }
+                    )
+                    .transition(.opacity)
+                case .login, .forgotPassword:
+                    LoginView(
+                        onLoggedIn: finish,
+                        onNoAccount: {
+                            auth.lastError = nil
+                            AppMotion.run { step = .register }
+                        },
+                        onForgotPassword: { email in
+                            auth.lastError = nil
+                            forgotEmail = email
+                            loginEmail = email
+                            AppMotion.run { step = .forgotPassword }
+                        },
+                        initialEmail: loginEmail,
+                        onBack: cameFromWelcome ? { AppMotion.run { step = .welcome } } : nil
+                    )
+                    .transition(.opacity)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+    #else
     var body: some View {
         let _ = language.revision
         ZStack {
@@ -91,6 +166,7 @@ struct OnboardingFlowView: View {
         .animation(.easeInOut(duration: 0.28), value: step)
         .environmentObject(language)
     }
+    #endif
 
     private func finish() {
         OnboardingStorage.markCompleted()

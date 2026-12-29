@@ -10,7 +10,14 @@ struct PulseChartView: View {
 
     private let accent = Color(red: 1.0, green: 0.28, blue: 0.42)
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         VStack(alignment: .leading, spacing: 10) {
             if points.isEmpty {
                 emptyState
@@ -122,6 +129,14 @@ struct PulseChartView: View {
         }
         .chartOverlay { proxy in
             GeometryReader { geo in
+                #if TAMYRFLOW_BETA
+                ChartScrubOverlay { location in
+                    guard let plot = proxy.plotFrame else { return }
+                    let x = location - geo[plot].origin.x
+                    guard let date: Date = proxy.value(atX: x) else { return }
+                    selected = nearest(to: date)
+                }
+                #else
                 Rectangle()
                     .fill(Color.clear)
                     .contentShape(Rectangle())
@@ -134,6 +149,7 @@ struct PulseChartView: View {
                                 selected = nearest(to: date)
                             }
                     )
+                #endif
             }
         }
     }

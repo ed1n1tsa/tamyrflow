@@ -1,3 +1,4 @@
+import Auth
 import Combine
 import Foundation
 import Supabase
@@ -40,10 +41,7 @@ final class PulseService: ObservableObject {
     }
 
     var isWatchConnected: Bool {
-        switch ble.connectionStatus {
-        case .connected, .verified: return true
-        default: return false
-        }
+        ble.isWatchSessionReady
     }
 
     var lastMeasurement: PulseMeasurement? {
@@ -56,7 +54,35 @@ final class PulseService: ObservableObject {
         await refresh()
     }
 
+    #if TAMYRFLOW_BETA
+    private var requests = LatestRequest()
+    private var day = DayAnchor()
+    private var throttle = RefreshThrottle(interval: 30)
+
+    var isMeasuring: Bool { syncState == .loading && overlayMode == .measure }
+
+    func refreshIfStale() async {
+        if let today = day.advance(rangeEnd) {
+            rangeEnd = today
+            await refresh()
+            return
+        }
+        guard throttle.shouldRun() else { return }
+        await refresh()
+    }
+
+    /// Stops the sensor through the existing SDK stop command and drops the result.
+    func cancelMeasurement() {
+        guard isMeasuring else { return }
+        health.cancelLiveCapture()
+        syncState = .idle
+    }
+    #endif
+
     func refresh() async {
+        #if TAMYRFLOW_BETA
+        _ = throttle.shouldRun(force: true)
+        #endif
         guard auth.session?.user.id != nil else {
             measurements = []
             chartPoints = []
@@ -99,11 +125,20 @@ final class PulseService: ObservableObject {
 
         do {
             if watchOK {
+                #if TAMYRFLOW_BETA
+                // The watch sync is the only writer of watch pulse. Averaged blocks written here
+                // would stand next to its per-minute records as near-duplicates.
+                await WatchFullSyncService.shared.sync(.pull)
+                let added = MetricHistorySyncService.shared.uploaded["heart_rate"] ?? 0
+                inserted += added
+                parts.append("deviceInsert: \(added)")
+                #else
                 let result = await health.syncAndFetchHeartSamples(dayCount: 7)
                 parts.append(result.debug)
                 let before = inserted
                 inserted += await persistSamples(result.samples, source: .device, deviceLabel: "Tamyr Watch")
                 parts.append("deviceInsert: \(inserted - before)")
+                #endif
             } else {
                 parts.append("watch: off")
             }
@@ -152,6 +187,10 @@ final class PulseService: ObservableObject {
         }
         overlayMode = .measure
         syncState = .loading
+        #if TAMYRFLOW_BETA
+        guard await health.beginUserMeasurement() else { return }
+        defer { health.endUserMeasurement() }
+        #endif
         let watchdog = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 40_000_000_000)
             if case .loading = self.syncState, self.overlayMode == .measure {
@@ -163,7 +202,11 @@ final class PulseService: ObservableObject {
 
         var parts: [String] = ["mode: measure"]
         do {
-            guard let sample = await health.captureLiveHeartSample(timeoutSeconds: 25) else {
+            let captured = await health.captureLiveHeartSample(timeoutSeconds: 25)
+            #if TAMYRFLOW_BETA
+            if health.isLiveCaptureCancelled { return }
+            #endif
+            guard let sample = captured else {
                 parts.append("live: none")
                 lastSyncDebug = parts.joined(separator: " · ")
                 print("[PulseSync] \(lastSyncDebug)")
@@ -180,6 +223,14 @@ final class PulseService: ObservableObject {
 
             await loadFromSupabase()
             rebuildDerived()
+            #if TAMYRFLOW_BETA
+            MetricHistorySyncService.shared.noteManualSample(
+                metric: "heart_rate",
+                value: sample.bpm,
+                secondary: nil,
+                recordedAt: sample.date
+            )
+            #endif
             lastSyncDebug = parts.joined(separator: " · ")
             print("[PulseSync] \(lastSyncDebug)")
 
@@ -234,6 +285,9 @@ final class PulseService: ObservableObject {
 
     private func loadFromSupabase() async {
         guard let uid = auth.session?.user.id else { return }
+        #if TAMYRFLOW_BETA
+        let token = requests.begin()
+        #endif
         let cal = Calendar.current
         let fetchStart = cal.date(byAdding: .day, value: -period.dayCount, to: rangeStart) ?? rangeStart
         let endExclusive = cal.date(byAdding: .day, value: 1, to: rangeEnd) ?? rangeEnd.addingTimeInterval(86_400)
@@ -248,6 +302,23 @@ final class PulseService: ObservableObject {
         }
 
         do {
+            #if TAMYRFLOW_BETA
+            let newestFirst: [Row] = try await PagedQuery.rows { first, last in
+                let response: PostgrestResponse<[Row]> = try await auth.client
+                    .from("measurements")
+                    .select("id,value,recorded_at,source")
+                    .eq("user_id", value: uid.uuidString)
+                    .eq("metric", value: "heart_rate")
+                    .gte("recorded_at", value: iso.string(from: fetchStart))
+                    .lt("recorded_at", value: iso.string(from: endExclusive))
+                    .order("recorded_at", ascending: false)
+                    .order("id", ascending: false)
+                    .range(from: first, to: last)
+                    .execute()
+                return response.value
+            }
+            let rows = Array(newestFirst.reversed())
+            #else
             let response: PostgrestResponse<[Row]> = try await auth.client
                 .from("measurements")
                 .select("id,value,recorded_at,source")
@@ -257,8 +328,13 @@ final class PulseService: ObservableObject {
                 .lt("recorded_at", value: iso.string(from: endExclusive))
                 .order("recorded_at", ascending: true)
                 .execute()
+            let rows = response.value
+            #endif
 
-            measurements = response.value.compactMap { row in
+            #if TAMYRFLOW_BETA
+            guard requests.isCurrent(token) else { return }
+            #endif
+            measurements = rows.compactMap { row in
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 let source = PulseSource(rawValue: row.source) ?? .manual
                 return PulseMeasurement(
@@ -271,6 +347,13 @@ final class PulseService: ObservableObject {
                 )
             }
         } catch {
+            #if TAMYRFLOW_BETA
+            guard requests.isCurrent(token) else { return }
+            #endif
+            #if TAMYRFLOW_BETA
+            // Keep what is already shown when the network is lost.
+            if RequestCancellation.isCancellation(error) || !measurements.isEmpty { return }
+            #endif
             lastError = error.localizedDescription
             measurements = []
         }

@@ -18,7 +18,14 @@ struct ImportantInfoView: View {
         ]
     }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             OnboardingBackgroundView(blurred: true)
 
@@ -39,6 +46,7 @@ struct ImportantInfoView: View {
             HStack(alignment: .center) {
                 LanguagePickerView(style: .onLight)
                 Spacer(minLength: 8)
+                #if !TAMYRFLOW_BETA
                 Button {
                     onClose?()
                 } label: {
@@ -48,6 +56,7 @@ struct ImportantInfoView: View {
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.plain)
+                #endif
             }
             .padding(.top, 14)
             .padding(.horizontal, 14)

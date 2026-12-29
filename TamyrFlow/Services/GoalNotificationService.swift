@@ -22,6 +22,15 @@ enum GoalNotificationService {
         }
     }
 
+    #if TAMYRFLOW_BETA
+    static func isAuthorized() async -> Bool {
+        switch await center.notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return true
+        default: return false
+        }
+    }
+    #endif
+
     static func rescheduleAll(goals: [Goal], completedCount: Int, totalCount: Int) async {
         await cancelAllGoalNotifications()
         guard totalCount > 0 else { return }

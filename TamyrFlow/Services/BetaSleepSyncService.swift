@@ -37,6 +37,8 @@ final class BetaSleepSyncService: ObservableObject {
         let awakeMinutes: Int?
         let awakeCount: Int?
         let phases: [PhasePoint]
+        /// Length of one point of the curve, `onePointDuration`.
+        var pointSeconds: Int?
     }
 
     struct DaySnapshot: Equatable {
@@ -108,6 +110,57 @@ final class BetaSleepSyncService: ObservableObject {
         }
     }
 
+    struct HomeSleepSummary: Codable, Equatable {
+        var date: Date
+        var dateText: String
+        var minutes: Int
+        var fallAsleep: String?
+        var wake: String?
+    }
+
+    @Published private(set) var homeSleep: HomeSleepSummary?
+
+    /// Reads already stored accurate-sleep rows. Does not start AllData.
+    /// Uses one segment, the one with the latest wake time, and does not sum segments.
+    func loadLatestStoredSleepForHome() {
+        guard let model = bleService?.connectedDevice, bleService?.connectionStatus == .verified else {
+            #if TAMYRFLOW_BETA
+            homeSleep = MetricHistorySyncService.shared.load("sleep")
+            SleepHistoryStore.shared.load(homeSleep?.date ?? selectedDate)
+            #else
+            homeSleep = nil
+            #endif
+            return
+        }
+        let saveDays = max(Int(model.saveDays), 0)
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        var best: HomeSleepSummary?
+        var bestWake = Date.distantPast
+        for offset in 0...saveDays {
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { continue }
+            let dateText = Self.dayString(date)
+            guard case .records(let segments) = readDatabase(dateText: dateText, tableID: model.deviceAddress) else { continue }
+            guard let chosen = Self.latestSegment(segments), let minutes = chosen.totalMinutes, minutes > 0 else { continue }
+            let wakeDate = Self.parseSleepDate(chosen.wake) ?? date
+            if best == nil || wakeDate > bestWake {
+                bestWake = wakeDate
+                best = HomeSleepSummary(
+                    date: date,
+                    dateText: dateText,
+                    minutes: minutes,
+                    fallAsleep: chosen.fallAsleep,
+                    wake: chosen.wake
+                )
+            }
+        }
+        homeSleep = best
+        #if TAMYRFLOW_BETA
+        if let best { MetricHistorySyncService.shared.save(best, as: "sleep") }
+        SleepHistoryStore.shared.load(best?.date ?? selectedDate)
+        #endif
+    }
+
     func synchronize() async {
         guard !isSyncing else { return }
         isSyncing = true
@@ -121,7 +174,12 @@ final class BetaSleepSyncService: ObservableObject {
             timeoutTask?.cancel()
             timeoutTask = nil
             TFEndControlledAccurateSleepParse()
+            WatchBleGate.release(.sleepSync, cooldown: status == .timeout ? 10 : 0)
             isSyncing = false
+        }
+        guard await WatchBleGate.acquire(.sleepSync, waitingUpTo: 45) else {
+            finish(status: .refused, detail: "busy", error: "watch_busy", startedAt: startedAt, segments: 0)
+            return
         }
 
         let runtime = SDKRuntimeDiagnostics.probe()
@@ -190,6 +248,18 @@ final class BetaSleepSyncService: ObservableObject {
             }
         }
     }
+
+    #if TAMYRFLOW_BETA
+    /// Reads one stored day without changing the selection. Nil when the watch is not connected or the read failed.
+    func storedSegments(on date: Date) -> [Segment]? {
+        guard let model = bleService?.connectedDevice, bleService?.connectionStatus == .verified else { return nil }
+        switch readDatabase(dateText: Self.dayString(date), tableID: model.deviceAddress) {
+        case .records(let segments): return segments
+        case .empty: return []
+        case .failed: return nil
+        }
+    }
+    #endif
 
     func shareReportText() -> String {
         let report = lastReport ?? makeReport(startedAt: Date(), error: "none", segments: snapshot.segments.count, status: status.rawValue)
@@ -297,7 +367,8 @@ final class BetaSleepSyncService: ObservableObject {
             remMinutes: intValue(model.otherDuration),
             awakeMinutes: intValue(model.getUpDuration),
             awakeCount: intValue(model.getUpTimes),
-            phases: phases(from: model)
+            phases: phases(from: model),
+            pointSeconds: intValue(model.onePointDuration)
         )
     }
 
@@ -321,6 +392,40 @@ final class BetaSleepSyncService: ObservableObject {
         return ok ? points : []
     }
 
+    private static func latestSegment(_ segments: [Segment]) -> Segment? {
+        segments.max { lhs, rhs in
+            let left = parseSleepDate(lhs.wake) ?? .distantPast
+            let right = parseSleepDate(rhs.wake) ?? .distantPast
+            if left != right { return left < right }
+            return (lhs.totalMinutes ?? 0) < (rhs.totalMinutes ?? 0)
+        }
+    }
+
+    static func parseSleepDate(_ raw: String?) -> Date? {
+        guard let text = clean(raw) else { return nil }
+        let formats = ["yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss"]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = Calendar.current.timeZone
+        for format in formats {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return nil
+    }
+
+    static func clockText(_ raw: String?) -> String? {
+        guard let date = parseSleepDate(raw) else {
+            guard let text = clean(raw), text.count >= 5 else { return nil }
+            let tail = String(text.suffix(5))
+            return tail.contains(":") ? tail : nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
     private static func clean(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
@@ -336,6 +441,9 @@ final class BetaSleepSyncService: ObservableObject {
     private func finish(status: Status, detail: String, error: String, startedAt: Date, segments: Int) {
         self.status = status
         self.statusDetail = detail
+        #if TAMYRFLOW_BETA
+        if status == .success || status == .noData { SleepHistoryStore.shared.recordSuccessfulSync() }
+        #endif
         lastReport = makeReport(
             startedAt: startedAt,
             error: error,

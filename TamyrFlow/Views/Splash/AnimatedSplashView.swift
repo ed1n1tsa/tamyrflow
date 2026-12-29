@@ -1,4 +1,7 @@
 import SwiftUI
+#if TAMYRFLOW_BETA
+import UIKit
+#endif
 
 /// Animated brand splash (~2.8s): logo fade/scale → ECG draw → `onFinished`.
 struct AnimatedSplashView: View {
@@ -62,6 +65,19 @@ struct AnimatedSplashView: View {
 
     private func runAnimation() {
         guard !didFinish else { return }
+        #if TAMYRFLOW_BETA
+        if UIAccessibility.isReduceMotionEnabled {
+            logoOpacity = 1
+            logoScale = 1
+            pulseProgress = 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                guard !didFinish else { return }
+                didFinish = true
+                onFinished()
+            }
+            return
+        }
+        #endif
 
         withAnimation(.easeOut(duration: logoDuration)) {
             logoOpacity = 1

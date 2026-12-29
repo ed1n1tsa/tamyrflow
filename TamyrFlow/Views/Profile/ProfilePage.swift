@@ -26,11 +26,120 @@ struct ProfilePage: View {
 
     private var profile: UserProfile? { auth.profile }
 
+    private var profileWatchStatus: String {
+        #if TAMYRFLOW_BETA
+        vm.bleService.linkStatusLabel
+        #else
+        vm.bleService.isWatchSessionReady ? L10n.Profile.connected : L10n.Profile.disconnected
+        #endif
+    }
+
+    private var profileWatchName: String {
+        if let name = vm.bleService.connectedDevice?.deviceName, !name.isEmpty {
+            return name
+        }
+        #if TAMYRFLOW_BETA
+        if !vm.bleService.pairedDeviceName.isEmpty {
+            return vm.bleService.pairedDeviceName
+        }
+        #endif
+        return "SyncWatch Pro"
+    }
+
     init(selectedTab: Binding<MainTab>, auth: AuthService) {
         _selectedTab = selectedTab
         _goalsService = StateObject(wrappedValue: GoalsService(auth: auth))
     }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+
+    init(selectedTab: Binding<MainTab>, goals: GoalsService) {
+        _selectedTab = selectedTab
+        _goalsService = StateObject(wrappedValue: goals)
+    }
+
+    var body: some View {
+        let _ = language.revision
+        ZStack {
+            ProfileSetupBackground()
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    userCard
+                    goalsCard
+                    watchCard
+                    menuGroup(items: personalMenu)
+                    menuGroup(items: settingsMenu)
+                    menuGroup(items: legalMenu)
+
+                    accountButton(
+                        title: L10n.Profile.logout,
+                        systemImage: "rectangle.portrait.and.arrow.right",
+                        isDestructive: true
+                    ) {
+                        showLogoutConfirm = true
+                    }
+                    .padding(.top, 4)
+
+                    accountButton(
+                        title: L10n.Profile.deleteAccount,
+                        systemImage: "trash.fill",
+                        isDestructive: true
+                    ) {
+                        showDeleteConfirm = true
+                    }
+                }
+                .padding(.horizontal, ProfileTheme.contentInset)
+                .padding(.top, 10)
+                .padding(.bottom, 28)
+            }
+        }
+        .alert(L10n.Profile.logoutConfirmTitle, isPresented: $showLogoutConfirm) {
+            Button(L10n.Profile.cancel, role: .cancel) {}
+            Button(L10n.Profile.logout, role: .destructive) {
+                Task { await auth.signOut() }
+            }
+        } message: {
+            Text(L10n.Profile.logoutConfirmBody)
+        }
+        .alert(L10n.Profile.deleteConfirmTitle, isPresented: $showDeleteConfirm) {
+            Button(L10n.Profile.cancel, role: .cancel) {}
+            Button(L10n.Profile.deleteConfirmAction, role: .destructive) {
+                Task {
+                    do {
+                        let deleted = HRVHistoryStore.shared.accountID
+                        try await auth.deleteAccount()
+                        if let deleted { HRVHistoryStore.shared.remove(account: deleted) }
+                    } catch {
+                        auth.lastError = error.localizedDescription
+                        errorAlert = error.localizedDescription
+                    }
+                }
+            }
+        } message: {
+            Text(L10n.Profile.deleteConfirmBody)
+        }
+        .alert(L10n.Goals.errorTitle, isPresented: Binding(
+            get: { errorAlert != nil },
+            set: { if !$0 { errorAlert = nil } }
+        )) {
+            Button(L10n.ProfileSetup.sheetDone, role: .cancel) {}
+        } message: {
+            Text(errorAlert ?? "")
+        }
+        .task {
+            await goalsService.refreshIfStale()
+            await auth.refreshProfile()
+        }
+        .onChange(of: selectedTab) { _, tab in
+            if tab == .profile {
+                Task { await goalsService.refreshIfStale() }
+            }
+        }
+    }
+    #else
     var body: some View {
         let _ = language.revision
         NavigationStack {
@@ -146,6 +255,7 @@ struct ProfilePage: View {
             }
         }
     }
+    #endif
 
     // MARK: - Header
 
@@ -160,7 +270,13 @@ struct ProfilePage: View {
                         .foregroundStyle(.white)
                 }
                 Spacer()
-                NotificationsBellButton { showNotifications = true }
+                NotificationsBellButton {
+#if TAMYRFLOW_BETA
+router?.push(.notifications)
+#else
+showNotifications = true
+#endif
+}
             }
 
             Text(L10n.Profile.title)
@@ -193,7 +309,11 @@ struct ProfilePage: View {
                 }
                 Spacer(minLength: 8)
                 Button {
+                    #if TAMYRFLOW_BETA
+                    router?.push(.editProfile)
+                    #else
                     showEditProfile = true
+                    #endif
                 } label: {
                     Image(systemName: "pencil")
                         .font(.system(size: 14, weight: .semibold))
@@ -206,6 +326,9 @@ struct ProfilePage: View {
                         )
                 }
                 .buttonStyle(.plain)
+                #if TAMYRFLOW_BETA
+                .tapTarget()
+                #endif
                 .accessibilityLabel(L10n.Profile.edit)
             }
 
@@ -233,13 +356,21 @@ struct ProfilePage: View {
                     Text(item.1)
                         .font(AppFont.interBold(11))
                         .foregroundStyle(ProfileTheme.muted)
+                        #if TAMYRFLOW_BETA
+                        .frame(minHeight: 14)
+                        #else
                         .frame(height: 14)
+                        #endif
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Text(item.2)
                         .font(AppFont.interBold(13))
                         .foregroundStyle(.white)
+                        #if TAMYRFLOW_BETA
+                        .frame(minHeight: 16)
+                        #else
                         .frame(height: 16)
+                        #endif
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -300,12 +431,15 @@ struct ProfilePage: View {
     }
 
     private var watchCard: some View {
-        let connected = vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        let connected = vm.bleService.isWatchSessionReady
         let battery = vm.bleService.batteryInfo.map(\.battery)
 
         return Button {
+            #if TAMYRFLOW_BETA
+            router?.push(.myWatch)
+            #else
             showMyWatch = true
+            #endif
         } label: {
             HStack(spacing: 14) {
                 Image("ProfileWatch")
@@ -317,7 +451,7 @@ struct ProfilePage: View {
                     Text(L10n.Profile.myWatch)
                         .font(AppFont.interBold(12))
                         .foregroundStyle(ProfileTheme.muted)
-                    Text(vm.bleService.connectedDevice?.deviceName ?? "SyncWatch Pro")
+                    Text(profileWatchName)
                         .font(AppFont.interBold(16))
                         .foregroundStyle(.white)
 
@@ -326,7 +460,7 @@ struct ProfilePage: View {
                             Circle()
                                 .fill(connected ? ProfileTheme.connected : AppTheme.danger)
                                 .frame(width: 8, height: 8)
-                            Text(connected ? L10n.Profile.connected : L10n.Profile.disconnected)
+                            Text(profileWatchStatus)
                                 .font(AppFont.interBold(12))
                                 .foregroundStyle(.white.opacity(0.85))
                         }
@@ -354,7 +488,11 @@ struct ProfilePage: View {
     // MARK: - Menus
 
     private struct MenuItem: Identifiable {
+        #if TAMYRFLOW_BETA
+        var id: String { systemImage }
+        #else
         let id = UUID()
+        #endif
         let title: String
         let subtitle: String
         let systemImage: String
@@ -412,6 +550,9 @@ struct ProfilePage: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 13)
+                    #if TAMYRFLOW_BETA
+                    .contentShape(Rectangle())
+                    #endif
                 }
                 .buttonStyle(.plain)
 
@@ -449,6 +590,23 @@ struct ProfilePage: View {
         .disabled(auth.isBusy)
     }
 
+    #if TAMYRFLOW_BETA
+    private func route(menuItem item: MenuItem) {
+        switch item.systemImage {
+        case "person.text.rectangle": router?.push(.personalData)
+        case "chart.xyaxis.line": selectedTab = .metrics
+        case "flag.fill": selectedTab = .goals
+        case "gearshape.fill": router?.push(.settings)
+        case "heart.text.square.fill": router?.push(.appleHealth)
+        case "lock.shield.fill": router?.push(.legal(.privacyControls))
+        case "questionmark.circle.fill": router?.push(.support)
+        case "doc.text.fill": router?.push(.legal(.terms))
+        case "hand.raised.fill": router?.push(.legal(.privacyPolicy))
+        case "info.circle.fill": router?.push(.about)
+        default: break
+        }
+    }
+    #else
     private func route(menuItem item: MenuItem) {
         switch item.title {
         case L10n.Profile.menuPersonal:
@@ -476,10 +634,12 @@ struct ProfilePage: View {
         }
     }
 
+    #endif
+
     // MARK: - Labels
 
     private var watchLastSyncLabel: String {
-        guard let at = vm.healthService.lastDailySyncAt else {
+        guard let at = vm.lastWatchSyncAt else {
             return L10n.Profile.lastSyncNever
         }
         let formatter = DateFormatter()

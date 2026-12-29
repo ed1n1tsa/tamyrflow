@@ -7,6 +7,13 @@ struct EditProfileView: View {
     @EnvironmentObject private var language: LanguageStore
     @EnvironmentObject private var vm: BluetoothViewModel
     @Environment(\.dismiss) private var dismiss
+    private var headerSide: CGFloat {
+        #if TAMYRFLOW_BETA
+        44
+        #else
+        36
+        #endif
+    }
 
     @State private var displayName = ""
     @State private var gender: ProfileGender = .unspecified
@@ -22,8 +29,42 @@ struct EditProfileView: View {
     @State private var showWeightSheet = false
     @State private var showSuccessPopup = false
     @State private var errorText: String?
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+    @FocusState private var isNameFocused: Bool
+    @State private var original: FormValues?
+    @State private var confirmDiscard = false
+
+    private struct FormValues: Equatable {
+        var name: String
+        var gender: ProfileGender
+        var age: Int
+        var height: Int
+        var weight: Int
+    }
+
+    private var currentValues: FormValues {
+        FormValues(name: displayName, gender: gender, age: age, height: heightCm, weight: weightKg)
+    }
+
+    private var hasChanges: Bool {
+        guard let original, !showSuccessPopup else { return false }
+        return original != currentValues || localAvatarImage != nil
+    }
+
+    private func leave() {
+        if hasChanges {
+            confirmDiscard = true
+        } else {
+            router?.popWithoutAsking()
+        }
+    }
+    #endif
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -85,7 +126,11 @@ struct EditProfileView: View {
                         .padding(.top, 8)
 
                         Button {
+                            #if TAMYRFLOW_BETA
+                            leave()
+                            #else
                             dismiss()
+                            #endif
                         } label: {
                             Text(L10n.EditProfile.cancel)
                                 .font(AppFont.interBold(15))
@@ -99,6 +144,9 @@ struct EditProfileView: View {
                     .padding(.horizontal, ProfileTheme.contentInset)
                     .padding(.top, 12)
                 }
+                #if TAMYRFLOW_BETA
+                .scrollDismissesKeyboard(.interactively)
+                #endif
             }
 
             if showSuccessPopup {
@@ -108,12 +156,43 @@ struct EditProfileView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
+        #if TAMYRFLOW_BETA
+        .onAppear {
+            guard original == nil else { return }
+            loadFromProfile()
+            original = currentValues
+        }
+        .keyboardDoneButton()
+        .leaveGuard(.editProfile, isActive: hasChanges) {
+            Keyboard.hide()
+            confirmDiscard = true
+        }
+        .unsavedChangesDialog(
+            isPresented: $confirmDiscard,
+            save: canSave ? { Task { await save() } } : nil,
+            discard: { router?.popWithoutAsking() }
+        )
+        #else
         .onAppear(perform: loadFromProfile)
+        #endif
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             Task { await loadPhoto(item) }
         }
+        #if TAMYRFLOW_BETA
+        .sheet(isPresented: $showAgeSheet) {
+            ValuePickerSheet(title: L10n.ProfileSetup.ageSheetTitle, values: Array(10...100), value: age, unit: L10n.ProfileSetup.yearsUnit) { age = $0 }
+        }
+        .sheet(isPresented: $showHeightSheet) {
+            ValuePickerSheet(title: L10n.Profile.height, values: Array(120...220), value: heightCm, unit: L10n.ProfileSetup.cmUnit) { heightCm = $0 }
+        }
+        .sheet(isPresented: $showWeightSheet) {
+            ValuePickerSheet(title: L10n.Profile.weight, values: Array(30...200), value: weightKg, unit: L10n.ProfileSetup.kgUnit) { weightKg = $0 }
+        }
+        #else
         .sheet(isPresented: $showAgeSheet) {
             wheelSheet(
                 title: L10n.ProfileSetup.ageSheetTitle,
@@ -144,6 +223,7 @@ struct EditProfileView: View {
                 showWeightSheet = false
             }
         }
+        #endif
     }
 
     private var canSave: Bool {
@@ -154,6 +234,9 @@ struct EditProfileView: View {
 
     private var navHeader: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -161,6 +244,7 @@ struct EditProfileView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
 
             Spacer()
             Text("TAMYR FLOW")
@@ -168,7 +252,7 @@ struct EditProfileView: View {
                 .tracking(1)
                 .foregroundStyle(.white)
             Spacer()
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(width: headerSide, height: headerSide)
         }
     }
 
@@ -239,6 +323,11 @@ struct EditProfileView: View {
                 Image(systemName: "person.fill")
                     .foregroundStyle(ProfileTheme.accent)
                 TextField("", text: $displayName)
+                    #if TAMYRFLOW_BETA
+                    .focused($isNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { isNameFocused = false }
+                    #endif
                     .font(AppFont.interBold(16))
                     .foregroundStyle(.white)
                     .textInputAutocapitalization(.words)
@@ -441,7 +530,11 @@ struct EditProfileView: View {
                     .multilineTextAlignment(.center)
                 Button {
                     showSuccessPopup = false
+                    #if TAMYRFLOW_BETA
+                    router?.popWithoutAsking()
+                    #else
                     dismiss()
+                    #endif
                 } label: {
                     Text(L10n.EditProfile.successOK)
                         .font(AppFont.interBold(15))

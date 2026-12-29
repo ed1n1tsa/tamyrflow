@@ -4,6 +4,12 @@ import Supabase
 /// Persists Veepoo band day totals into Supabase for Activity + Goals (source = device).
 @MainActor
 enum WatchMetricsBridge {
+    #if TAMYRFLOW_BETA
+    private static var inFlight: Task<Void, Never>?
+    private static var lastSaved: (totals: String, at: Date)?
+
+    /// The step poll, launch and watch sync report the same totals. One write at a time prevents a second
+    /// row for the day, and unchanged totals are not sent again for 10 minutes.
     static func persistBandDayTotals(
         auth: AuthService,
         steps: Int?,
@@ -12,17 +18,51 @@ enum WatchMetricsBridge {
         day: Date = Date()
     ) async {
         guard let userId = auth.session?.user.id else { return }
+        while let running = inFlight { await running.value }
+        let totals = "\(userId)|\(GoalPeriodMath.dateOnlyString(day))|\(steps ?? 0)|\(caloriesKcal ?? 0)|\(sleepMinutes ?? 0)"
+        if let lastSaved, lastSaved.totals == totals, Date().timeIntervalSince(lastSaved.at) < 600 { return }
+        let task = Task {
+            let saved = await writeBandDayTotals(auth: auth, steps: steps, caloriesKcal: caloriesKcal, sleepMinutes: sleepMinutes, day: day)
+            lastSaved = saved ? (totals, Date()) : nil
+            inFlight = nil
+        }
+        inFlight = task
+        await task.value
+    }
+    #else
+    static func persistBandDayTotals(
+        auth: AuthService,
+        steps: Int?,
+        caloriesKcal: Double?,
+        sleepMinutes: Int?,
+        day: Date = Date()
+    ) async {
+        await writeBandDayTotals(auth: auth, steps: steps, caloriesKcal: caloriesKcal, sleepMinutes: sleepMinutes, day: day)
+    }
+    #endif
+
+    /// False when a measurement row was not saved.
+    @discardableResult
+    private static func writeBandDayTotals(
+        auth: AuthService,
+        steps: Int?,
+        caloriesKcal: Double?,
+        sleepMinutes: Int?,
+        day: Date
+    ) async -> Bool {
+        guard let userId = auth.session?.user.id else { return false }
+        var saved = true
         let hasSteps = (steps ?? 0) > 0
         let hasCal = (caloriesKcal ?? 0) > 0
         let hasSleep = (sleepMinutes ?? 0) > 0
-        guard hasSteps || hasCal || hasSleep else { return }
+        guard hasSteps || hasCal || hasSleep else { return true }
 
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: day)
         let recordedAt = cal.date(byAdding: .hour, value: 12, to: dayStart) ?? dayStart
 
         if let steps, steps > 0 {
-            await upsertDayMeasurement(
+            saved = await upsertDayMeasurement(
                 auth: auth,
                 userId: userId,
                 metric: "steps",
@@ -30,7 +70,7 @@ enum WatchMetricsBridge {
                 unit: "steps",
                 recordedAt: recordedAt,
                 dayStart: dayStart
-            )
+            ) && saved
             await setGoalProgressAbsolute(
                 auth: auth,
                 userId: userId,
@@ -41,7 +81,7 @@ enum WatchMetricsBridge {
         }
 
         if let caloriesKcal, caloriesKcal > 0 {
-            await upsertDayMeasurement(
+            saved = await upsertDayMeasurement(
                 auth: auth,
                 userId: userId,
                 metric: "calories",
@@ -49,7 +89,7 @@ enum WatchMetricsBridge {
                 unit: "kcal",
                 recordedAt: recordedAt,
                 dayStart: dayStart
-            )
+            ) && saved
             await setGoalProgressAbsolute(
                 auth: auth,
                 userId: userId,
@@ -60,7 +100,7 @@ enum WatchMetricsBridge {
         }
 
         if let sleepMinutes, sleepMinutes > 0 {
-            await upsertDayMeasurement(
+            saved = await upsertDayMeasurement(
                 auth: auth,
                 userId: userId,
                 metric: "sleep",
@@ -68,7 +108,7 @@ enum WatchMetricsBridge {
                 unit: "minutes",
                 recordedAt: recordedAt,
                 dayStart: dayStart
-            )
+            ) && saved
             await setGoalProgressAbsolute(
                 auth: auth,
                 userId: userId,
@@ -77,6 +117,7 @@ enum WatchMetricsBridge {
                 day: dayStart
             )
         }
+        return saved
     }
 
     /// Backward-compatible wrapper used by older call sites.
@@ -105,7 +146,7 @@ enum WatchMetricsBridge {
         unit: String,
         recordedAt: Date,
         dayStart: Date
-    ) async {
+    ) async -> Bool {
         let cal = Calendar.current
         let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
         let iso = ISO8601DateFormatter()
@@ -116,7 +157,7 @@ enum WatchMetricsBridge {
             let value: Double
         }
 
-        if let response: PostgrestResponse<[Existing]> = try? await auth.client
+        let response: PostgrestResponse<[Existing]>? = try? await auth.client
             .from("measurements")
             .select("id,value")
             .eq("user_id", value: userId.uuidString)
@@ -126,15 +167,19 @@ enum WatchMetricsBridge {
             .lt("recorded_at", value: iso.string(from: dayEnd))
             .order("recorded_at", ascending: false)
             .limit(1)
-            .execute(),
-           let row = response.value.first {
+            .execute()
+        #if TAMYRFLOW_BETA
+        // A failed lookup does not mean that the row is missing. Inserting now would duplicate the day.
+        guard response != nil else { return false }
+        #endif
+        if let row = response?.value.first {
             let next = max(row.value, value)
             struct Patch: Encodable {
                 let value: Double
                 let unit: String
                 let recorded_at: String
             }
-            try? await auth.client
+            let updated = try? await auth.client
                 .from("measurements")
                 .update(
                     Patch(
@@ -145,7 +190,7 @@ enum WatchMetricsBridge {
                 )
                 .eq("id", value: row.id.uuidString)
                 .execute()
-            return
+            return updated != nil
         }
 
         struct Insert: Encodable {
@@ -156,7 +201,7 @@ enum WatchMetricsBridge {
             let recorded_at: String
             let source: String
         }
-        try? await auth.client
+        let inserted = try? await auth.client
             .from("measurements")
             .insert(
                 Insert(
@@ -169,6 +214,7 @@ enum WatchMetricsBridge {
                 )
             )
             .execute()
+        return inserted != nil
     }
 
     // MARK: - goal_progress
@@ -201,49 +247,17 @@ enum WatchMetricsBridge {
         let periodStart = GoalPeriodMath.periodStart(for: goal.period, now: day)
         let startStr = GoalPeriodMath.dateOnlyString(periodStart)
 
-        struct ProgressRow: Decodable {
-            let id: UUID
-            let current_value: Double
-        }
-
-        if let response: PostgrestResponse<[ProgressRow]> = try? await auth.client
-            .from("goal_progress")
-            .select("id,current_value")
-            .eq("goal_id", value: goal.id.uuidString)
-            .eq("period_start", value: startStr)
-            .limit(1)
-            .execute(),
-           let existing = response.value.first {
-            let next = max(existing.current_value, value)
-            struct Patch: Encodable {
-                let current_value: Double
-                let source: String
-            }
-            try? await auth.client
-                .from("goal_progress")
-                .update(Patch(current_value: next, source: "device"))
-                .eq("id", value: existing.id.uuidString)
-                .execute()
-        } else {
-            struct Insert: Encodable {
-                let goal_id: String
-                let user_id: String
-                let period_start: String
-                let current_value: Double
-                let source: String
-            }
-            try? await auth.client
-                .from("goal_progress")
-                .insert(
-                    Insert(
-                        goal_id: goal.id.uuidString,
-                        user_id: userId.uuidString,
-                        period_start: startStr,
-                        current_value: value,
-                        source: "device"
-                    )
-                )
-                .execute()
+        do {
+            try await GoalProgressStore.raise(
+                client: auth.client,
+                goalId: goal.id,
+                userId: userId,
+                periodStart: startStr,
+                to: value
+            )
+        } catch {
+            // Goal progress must not stop steps and calories. The status is kept for the Beta report.
+            print("[Goals] device progress not saved: \(GoalProgressStore.lastStatus)")
         }
     }
 }

@@ -8,10 +8,16 @@ struct PersonalDataView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showNotifications = false
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+    #endif
 
     private var profile: UserProfile? { auth.profile }
 
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = language.revision
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -57,10 +63,14 @@ struct PersonalDataView: View {
             }
         }
         .navigationBarHidden(true)
+        #if !TAMYRFLOW_BETA
         .id(language.code)
+        #endif
+        #if !TAMYRFLOW_BETA
         .navigationDestination(isPresented: $showNotifications) {
             NotificationsPage()
         }
+        #endif
         .task {
             await auth.refreshProfile()
         }
@@ -70,6 +80,9 @@ struct PersonalDataView: View {
 
     private var topBar: some View {
         HStack {
+            #if TAMYRFLOW_BETA
+            AppHeaderBackButton()
+            #else
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .bold))
@@ -77,6 +90,7 @@ struct PersonalDataView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            #endif
 
             HStack(spacing: 8) {
                 BrandLogoMark()
@@ -88,7 +102,13 @@ struct PersonalDataView: View {
 
             Spacer()
 
-            NotificationsBellButton { showNotifications = true }
+            NotificationsBellButton {
+#if TAMYRFLOW_BETA
+router?.push(.notifications)
+#else
+showNotifications = true
+#endif
+}
         }
     }
 

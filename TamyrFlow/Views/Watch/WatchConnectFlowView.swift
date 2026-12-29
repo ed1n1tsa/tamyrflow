@@ -5,6 +5,10 @@ struct WatchConnectFlowView: View {
     @EnvironmentObject private var vm: BluetoothViewModel
     @EnvironmentObject private var language: LanguageStore
     var onFinished: () -> Void
+    #if TAMYRFLOW_BETA
+    var onOpenMyWatch: (() -> Void)?
+    @State private var showsSearchHelp = false
+    #endif
 
     @StateObject private var permissions = WatchPermissionService()
     @State private var step = 1
@@ -13,11 +17,17 @@ struct WatchConnectFlowView: View {
     @State private var permissionBusy = false
 
     private var isLinked: Bool {
-        vm.bleService.connectionStatus == .connected
-            || vm.bleService.connectionStatus == .verified
+        vm.bleService.isWatchSessionReady
     }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ZStack {
             ProfileSetupBackground()
 
@@ -26,6 +36,25 @@ struct WatchConnectFlowView: View {
                     .padding(.horizontal, ProfileTheme.contentInset)
                     .padding(.top, 8)
 
+                #if TAMYRFLOW_BETA
+                if step == 2 {
+                    scanStep
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else {
+                    FormScroll {
+                        Group {
+                            switch step {
+                            case 1: prepStep
+                            case 3: connectingStep
+                            case 4: permissionsStep
+                            default: successStep
+                            }
+                        }
+                    }
+                    .id(step)
+                    .transition(.opacity)
+                }
+                #else
                 Group {
                     switch step {
                     case 1: prepStep
@@ -36,9 +65,20 @@ struct WatchConnectFlowView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                #endif
             }
         }
+        #if TAMYRFLOW_BETA
+        .preferredColorScheme(.dark)
+        .alert(L10n.Watch.dontSeeWatch, isPresented: $showsSearchHelp) {
+            Button(L10n.Nav.searchAgain) { vm.bleService.startScan() }
+            Button(L10n.Nav.close, role: .cancel) {}
+        } message: {
+            Text(L10n.Nav.searchHelp)
+        }
+        #else
         .id(language.code)
+        #endif
         .onAppear {
             vm.bleService.configureSDKIfNeeded()
             permissions.refreshBluetooth(
@@ -61,6 +101,32 @@ struct WatchConnectFlowView: View {
 
     // MARK: - Chrome
 
+    #if TAMYRFLOW_BETA
+    private var topBar: some View {
+        HStack {
+            if step == 2 || step == 3 {
+                AppBackButton {
+                    if step == 2 {
+                        vm.bleService.stopScan()
+                        AppMotion.run { step = 1 }
+                    } else {
+                        AppMotion.run { step = 2 }
+                        vm.bleService.startScan()
+                    }
+                }
+            } else {
+                Color.clear.frame(width: 44, height: 44)
+            }
+            Spacer()
+            Text(stepTitle)
+                .font(AppFont.interBold(17))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            Spacer()
+            AppBackButton(systemImage: "xmark", label: L10n.Nav.close) { cleanupAndDismiss() }
+        }
+    }
+    #else
     private var topBar: some View {
         HStack {
             Button {
@@ -92,6 +158,7 @@ struct WatchConnectFlowView: View {
             Color.clear.frame(width: 36, height: 36)
         }
     }
+    #endif
 
     private var stepTitle: String {
         switch step {
@@ -235,11 +302,16 @@ struct WatchConnectFlowView: View {
             }
 
             Button {
-                // tip
+                #if TAMYRFLOW_BETA
+                showsSearchHelp = true
+                #endif
             } label: {
                 Text(L10n.Watch.dontSeeWatch)
                     .font(AppFont.interBold(13))
                     .foregroundStyle(ProfileTheme.accent)
+                    #if TAMYRFLOW_BETA
+                    .frame(minHeight: 44)
+                    #endif
             }
             .buttonStyle(.plain)
             .padding(.bottom, 16)
@@ -337,11 +409,13 @@ struct WatchConnectFlowView: View {
             connectPhase = max(connectPhase, 1)
         case .connected:
             connectPhase = max(connectPhase, 2)
+            #if !TAMYRFLOW_BETA
             // Move to permissions after short beat
             Task {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if step == 3 { step = 4 }
             }
+            #endif
         case .verified:
             connectPhase = 4
             Task {
@@ -387,7 +461,12 @@ struct WatchConnectFlowView: View {
                         )
                     }
                     permissionBusy = false
-                    if isLinked || permissions.allGrantedOrUnavailable {
+                    #if TAMYRFLOW_BETA
+                    let canFinishSetup = isLinked
+                    #else
+                    let canFinishSetup = isLinked || permissions.allGrantedOrUnavailable
+                    #endif
+                    if canFinishSetup {
                         connectPhase = 4
                         step = 5
                         // Fire-and-forget battery; never block this button on SDK callback.
@@ -500,6 +579,14 @@ struct WatchConnectFlowView: View {
             Spacer()
 
             Button {
+                #if TAMYRFLOW_BETA
+                if let onOpenMyWatch {
+                    vm.bleService.stopScan()
+                    onOpenMyWatch()
+                    vm.scheduleDeferredStepsSleepSync()
+                    return
+                }
+                #endif
                 cleanupAndDismiss()
             } label: {
                 Text(L10n.Watch.goToMyWatch)

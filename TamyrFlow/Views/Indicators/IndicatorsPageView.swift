@@ -12,8 +12,8 @@ struct IndicatorsPageView: View {
     @State private var calendarDate = Date()
     @State private var detailKind: IndicatorKind?
     #if TAMYRFLOW_BETA
-    @State private var showSleep = false
     @ObservedObject private var sleepSync = BetaSleepSyncService.shared
+    @ObservedObject private var watchSync = WatchFullSyncService.shared
     #endif
     @State private var errorAlert: String?
     @State private var showNotifications = false
@@ -24,6 +24,14 @@ struct IndicatorsPageView: View {
         _service = StateObject(wrappedValue: IndicatorsService(auth: auth))
     }
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.appRouter) private var router
+
+    var body: some View {
+        BetaIndicatorsView(service: service, isActive: isActive)
+    }
+
+    #else
     var body: some View {
         NavigationStack {
             ZStack {
@@ -45,14 +53,6 @@ struct IndicatorsPageView: View {
                                 .buttonStyle(.plain)
                             }
 
-                            #if TAMYRFLOW_BETA
-                            Button {
-                                showSleep = true
-                            } label: {
-                                sleepCard
-                            }
-                            .buttonStyle(.plain)
-                            #endif
                         }
                         .padding(.top, 2)
                     }
@@ -65,11 +65,6 @@ struct IndicatorsPageView: View {
             .navigationDestination(item: $detailKind) { kind in
                 detailDestination(for: kind)
             }
-            #if TAMYRFLOW_BETA
-            .navigationDestination(isPresented: $showSleep) {
-                SleepMetricPageView()
-            }
-            #endif
             .navigationDestination(isPresented: $showNotifications) {
                 NotificationsPage()
             }
@@ -77,9 +72,6 @@ struct IndicatorsPageView: View {
         .id(language.code)
         .task {
             await service.refresh()
-            #if TAMYRFLOW_BETA
-            sleepSync.loadSelectedDateFromDatabase()
-            #endif
         }
         .onChange(of: isActive) { _, active in
             guard active else { return }
@@ -91,7 +83,9 @@ struct IndicatorsPageView: View {
                 Task { await service.refresh() }
             }
         }
-        .refreshable { await service.refresh() }
+        .refreshable {
+            await service.refresh()
+        }
         .sheet(isPresented: $showCalendar) {
             NavigationStack {
                 DatePicker(
@@ -129,11 +123,12 @@ struct IndicatorsPageView: View {
             Text(errorAlert ?? "")
         }
     }
+    #endif
 
     #if TAMYRFLOW_BETA
     private var sleepCard: some View {
-        let minutes = sleepSync.snapshot.segments.compactMap(\.totalMinutes).reduce(0, +)
-        let hasData = !sleepSync.snapshot.segments.isEmpty && minutes > 0
+        let minutes = sleepSync.homeSleep?.minutes ?? 0
+        let hasData = minutes > 0
         return IndicatorCardView(
             card: IndicatorCardModel(
                 kind: .sleep,
@@ -159,7 +154,13 @@ struct IndicatorsPageView: View {
                         .foregroundStyle(.white)
                 }
                 Spacer()
-                NotificationsBellButton { showNotifications = true }
+                NotificationsBellButton {
+#if TAMYRFLOW_BETA
+router?.push(.notifications)
+#else
+showNotifications = true
+#endif
+}
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -250,8 +251,7 @@ struct IndicatorsPageView: View {
     }
 
     private var formattedRange: String {
-        let localeId = LanguageStoreBootstrap.bundle.preferredLocalizations.first ?? "ru"
-        let locale = Locale(identifier: localeId)
+        let locale = Locale(identifier: LanguageStoreBootstrap.code)
         let start = service.rangeStart
         let end = service.rangeEnd
         let cal = Calendar.current

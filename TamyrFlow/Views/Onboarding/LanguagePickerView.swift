@@ -33,7 +33,12 @@ struct LanguagePickerView: View {
                 .buttonStyle(.plain)
             }
         }
+        #if TAMYRFLOW_BETA
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.Settings.languageSection)
+        #else
         .accessibilityLabel("Language")
+        #endif
     }
 
     private func foreground(for code: AppLanguageCode) -> Color {

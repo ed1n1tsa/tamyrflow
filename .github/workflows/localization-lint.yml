@@ -1,0 +1,14 @@
+name: Localization lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  strings:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate Localizable.strings
+        run: python3 Scripts/lint_localizable_strings.py

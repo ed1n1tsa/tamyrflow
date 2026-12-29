@@ -6,6 +6,9 @@ struct WatchSearchAnimationView: View {
 
     @State private var rotation: Double = 0
     @State private var pulse = false
+    #if TAMYRFLOW_BETA
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #endif
 
     var body: some View {
         ZStack {
@@ -43,6 +46,9 @@ struct WatchSearchAnimationView: View {
         }
         .frame(width: 220, height: 220)
         .onAppear {
+            #if TAMYRFLOW_BETA
+            guard !reduceMotion else { return }
+            #endif
             pulse = isAnimating
             guard isAnimating else { return }
             withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
@@ -50,6 +56,9 @@ struct WatchSearchAnimationView: View {
             }
         }
         .onChange(of: isAnimating) { _, on in
+            #if TAMYRFLOW_BETA
+            guard !reduceMotion else { return }
+            #endif
             pulse = on
             if on {
                 rotation = 0

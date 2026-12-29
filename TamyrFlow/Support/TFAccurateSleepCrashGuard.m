@@ -2,6 +2,7 @@
 
 #import <objc/runtime.h>
 #import <stdatomic.h>
+#import <string.h>
 #import <VeepooBleSDK/VPAccurateSleepModel.h>
 #import <VeepooBleSDK/VPPeripheralManage.h>
 
@@ -46,6 +47,30 @@ static TFOneDaySleepIMP TFOriginalHandleOneDayAllFiveMinuteData = NULL;
 static TFOneDaySleepIMP TFOriginalHandleOneDayDailyData = NULL;
 
 static atomic_bool TFControlledParseActive = false;
+
+/// Counts which day handlers the SDK really called. Updated on the BLE queue, read on the main thread.
+typedef NS_ENUM(NSUInteger, TFDayHandler) {
+    TFDayHandlerDaily = 0,
+    TFDayHandlerFiveMinute,
+    TFDayHandlerTemperature,
+    TFDayHandlerOxygen,
+    TFDayHandlerHRV,
+    TFDayHandlerOther,
+    TFDayHandlerCount
+};
+static atomic_int TFForwardedPackets[TFDayHandlerCount];
+static atomic_int TFDroppedPackets[TFDayHandlerCount];
+static atomic_int TFParserExceptions[TFDayHandlerCount];
+
+static TFDayHandler TFDayHandlerForSelector(SEL selector) {
+    const char *name = sel_getName(selector);
+    if (strcmp(name, "handleOneDayDailyData:") == 0) { return TFDayHandlerDaily; }
+    if (strcmp(name, "handleOneDayAllFiveMinuteData:") == 0) { return TFDayHandlerFiveMinute; }
+    if (strcmp(name, "handleOneDayTemperatureData:") == 0) { return TFDayHandlerTemperature; }
+    if (strcmp(name, "handleOneDayOxygenData:") == 0) { return TFDayHandlerOxygen; }
+    if (strcmp(name, "handleOneDayHRVData:") == 0) { return TFDayHandlerHRV; }
+    return TFDayHandlerOther;
+}
 
 #pragma mark - NSString(Time) presence
 
@@ -120,6 +145,63 @@ BOOL TFIsControlledAccurateSleepParseActive(void) {
     return atomic_load(&TFControlledParseActive) ? YES : NO;
 }
 
+/// `void (id, SEL, id)`. An NSInteger argument declared as `id` crashes in objc_retain,
+/// so the runtime encoding is compared before any handler is opened.
+static BOOL TFTakesOneObject(Class cls, NSString *selectorName) {
+    Method method = class_getInstanceMethod(cls, NSSelectorFromString(selectorName));
+    if (method == NULL || method_getNumberOfArguments(method) != 3) {
+        return NO;
+    }
+    char returnType[8] = {0};
+    char argumentType[8] = {0};
+    method_getReturnType(method, returnType, sizeof(returnType));
+    method_getArgumentType(method, 2, argumentType, sizeof(argumentType));
+    return returnType[0] == 'v' && argumentType[0] == '@';
+}
+
+BOOL TFAllDataHandlerSignaturesMatch(void) {
+    Class manageClass = [VPPeripheralManage class];
+    for (NSString *name in @[@"handleOneDayAllSleepData:", @"handleOneDayAllFiveMinuteData:", @"handleOneDayDailyData:"]) {
+        if (!TFTakesOneObject(manageClass, name)) {
+            return NO;
+        }
+    }
+    Method parser = class_getInstanceMethod(
+        NSClassFromString(@"VPHandleDeviceDailyData"),
+        NSSelectorFromString(@"handleOneDayDailyData:dayNumber:isCorver:protocolType:")
+    );
+    return parser != NULL && method_getNumberOfArguments(parser) == 6;
+}
+
+void TFResetDayHandlerCounters(void) {
+    for (NSUInteger index = 0; index < TFDayHandlerCount; index++) {
+        atomic_store(&TFForwardedPackets[index], 0);
+        atomic_store(&TFDroppedPackets[index], 0);
+        atomic_store(&TFParserExceptions[index], 0);
+    }
+}
+
+NSString *TFDayHandlerReport(void) {
+    NSArray<NSString *> *names = @[@"daily", @"fiveMinute", @"temperature", @"oxygen", @"hrv", @"other"];
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (NSUInteger index = 0; index < TFDayHandlerCount; index++) {
+        [parts addObject:[NSString stringWithFormat:@"%@=%d/%d/%d",
+            names[index],
+            atomic_load(&TFForwardedPackets[index]),
+            atomic_load(&TFDroppedPackets[index]),
+            atomic_load(&TFParserExceptions[index])]];
+    }
+    return [parts componentsJoinedByString:@" "];
+}
+
+NSInteger TFDayHandlerExceptionCount(void) {
+    NSInteger total = 0;
+    for (NSUInteger index = 0; index < TFDayHandlerCount; index++) {
+        total += atomic_load(&TFParserExceptions[index]);
+    }
+    return total;
+}
+
 #pragma mark - Sleep stubs / gated forward
 
 #if !TAMYRFLOW_BETA
@@ -142,14 +224,18 @@ static id TFDropAccurateSleepModelFactory(id self, SEL _cmd, NSData *data, NSInt
 
 static void TFDropPacket(id self, SEL _cmd, id arg) {
     (void)arg;
+    atomic_fetch_add(&TFDroppedPackets[TFDayHandlerForSelector(_cmd)], 1);
     NSLog(@"[TamyrFlow] dropped Veepoo day-dump (%@) on %@", NSStringFromSelector(_cmd), NSStringFromClass([self class]));
 }
 
 static void TFForwardOneDayPacket(id self, SEL _cmd, id arg, TFOneDaySleepIMP original, NSString *label) {
     if (TFShouldForwardAccurateSleepParse() && original) {
+        TFDayHandler handler = TFDayHandlerForSelector(_cmd);
+        atomic_fetch_add(&TFForwardedPackets[handler], 1);
         @try {
             original(self, _cmd, arg);
         } @catch (NSException *exception) {
+            atomic_fetch_add(&TFParserExceptions[handler], 1);
             NSLog(
                 @"[TamyrFlow] controlled %@ exception: %@ — %@",
                 label,

@@ -14,6 +14,50 @@ final class AuthService: ObservableObject {
 
     private var authListener: Task<Void, Never>?
 
+    #if TAMYRFLOW_BETA
+    @Published private(set) var profileState: ProfileLoadState = .loading
+    /// True from the moment a recovery code is checked until the new password is saved or the reset is cancelled.
+    @Published private(set) var isRecoveringPassword = UserDefaults.standard.bool(forKey: AuthService.recoveryKey)
+    private static let recoveryKey = "tamyrflow.auth.recovering"
+
+    var rootScreen: RootScreen {
+        RootScreenPolicy.screen(
+            isBootstrapping: isBootstrapping,
+            hasSession: session != nil,
+            isRecovering: isRecoveringPassword,
+            profile: profileState,
+            profileCompleted: profile?.profileCompleted ?? false
+        )
+    }
+
+    private func setRecovering(_ value: Bool) {
+        isRecoveringPassword = value
+        UserDefaults.standard.set(value, forKey: Self.recoveryKey)
+    }
+
+    func finishPasswordRecovery() async {
+        profileState = .loading
+        await refreshProfile()
+        setRecovering(false)
+    }
+
+    func cancelPasswordRecovery() async {
+        if session != nil || client.auth.currentSession != nil {
+            try? await client.auth.signOut()
+        }
+        session = nil
+        profile = nil
+        profileState = .loading
+        lastError = nil
+        setRecovering(false)
+    }
+
+    func retryProfile() async {
+        profileState = .loading
+        await refreshProfile()
+    }
+    #endif
+
     var isAuthenticated: Bool { session != nil }
 
     var needsProfileSetup: Bool {
@@ -44,8 +88,20 @@ final class AuthService: ObservableObject {
             session = try await client.auth.session
             await refreshProfile()
         } catch {
+            #if TAMYRFLOW_BETA
+            // Without internet an expired token cannot be refreshed. The stored session is still the
+            // signed-in user; the SDK deletes it when the server rejects it.
+            session = client.auth.currentSession
+            if session != nil {
+                await refreshProfile()
+                return
+            }
+            #endif
             session = nil
             profile = nil
+            #if TAMYRFLOW_BETA
+            setRecovering(false)
+            #endif
         }
     }
 
@@ -54,8 +110,15 @@ final class AuthService: ObservableObject {
             guard !Task.isCancelled else { return }
             switch change.event {
             case .initialSession, .signedIn, .tokenRefreshed, .userUpdated:
+                #if TAMYRFLOW_BETA
+                self.session = change.session ?? client.auth.currentSession
+                #else
                 self.session = change.session
-                if change.session != nil {
+                #endif
+                #if TAMYRFLOW_BETA
+                if isRecoveringPassword { continue }
+                #endif
+                if self.session != nil {
                     await refreshProfile()
                 } else {
                     self.profile = nil
@@ -63,6 +126,9 @@ final class AuthService: ObservableObject {
             case .signedOut:
                 self.session = nil
                 self.profile = nil
+                #if TAMYRFLOW_BETA
+                profileState = .loading
+                #endif
             default:
                 break
             }
@@ -118,6 +184,18 @@ final class AuthService: ObservableObject {
         isBusy = true
         lastError = nil
         defer { isBusy = false }
+        #if TAMYRFLOW_BETA
+        // Set before the request: the auth listener may report the new session first.
+        setRecovering(true)
+        do {
+            let response = try await client.auth.verifyOTP(email: email, token: token, type: .recovery)
+            guard let session = response.session else { throw AuthServiceError.notAuthenticated }
+            self.session = session
+        } catch {
+            if client.auth.currentSession == nil { setRecovering(false) }
+            throw error
+        }
+        #else
         let response = try await client.auth.verifyOTP(
             email: email,
             token: token,
@@ -126,6 +204,7 @@ final class AuthService: ObservableObject {
         if let session = response.session {
             self.session = session
         }
+        #endif
     }
 
     func updatePassword(_ password: String) async throws {
@@ -139,6 +218,11 @@ final class AuthService: ObservableObject {
         try? await client.auth.signOut()
         session = nil
         profile = nil
+        #if TAMYRFLOW_BETA
+        profileState = .loading
+        lastError = nil
+        setRecovering(false)
+        #endif
     }
 
     /// Deletes own data + auth user via security-definer RPC.
@@ -149,10 +233,27 @@ final class AuthService: ObservableObject {
         try await client.rpc("delete_own_account").execute()
         session = nil
         profile = nil
+        #if TAMYRFLOW_BETA
+        profileState = .loading
+        #endif
         try? await client.auth.signOut()
     }
 
     // MARK: - Profile
+
+    #if TAMYRFLOW_BETA
+    private static let profileKey = "tamyrflow.profile.saved"
+
+    private func saveProfileOnPhone(_ profile: UserProfile) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(profile), forKey: Self.profileKey)
+    }
+
+    private func profileOnPhone(_ userID: UUID) -> UserProfile? {
+        guard let data = UserDefaults.standard.data(forKey: Self.profileKey),
+              let saved = try? JSONDecoder().decode(UserProfile.self, from: data), saved.id == userID else { return nil }
+        return saved
+    }
+    #endif
 
     func refreshProfile() async {
         guard let uid = session?.user.id else {
@@ -165,11 +266,37 @@ final class AuthService: ObservableObject {
                 .eq("id", value: uid.uuidString)
                 .single()
                 .execute()
+            #if TAMYRFLOW_BETA
+            guard session?.user.id == uid else { return }
+            #endif
             profile = response.value
+            #if TAMYRFLOW_BETA
+            saveProfileOnPhone(response.value)
+            profileState = .loaded
+            #endif
         } catch {
+            #if TAMYRFLOW_BETA
+            guard session?.user.id == uid else { return }
+            // Without the saved profile an offline start would open the profile setup.
+            if let saved = profile?.id == uid ? profile : profileOnPhone(uid) {
+                profile = saved
+                profileState = .loaded
+                return
+            }
+            print("[Auth] profile load failed: \(error)")
+            profile = nil
+            // PGRST116: the query found no row.
+            if (error as? PostgrestError)?.code == "PGRST116" {
+                profileState = .missing
+            } else {
+                profileState = .failed
+            }
+            return
+            #else
             // Columns may not be migrated yet — keep nil so setup can still prompt.
             profile = nil
             lastError = error.localizedDescription
+            #endif
         }
     }
 

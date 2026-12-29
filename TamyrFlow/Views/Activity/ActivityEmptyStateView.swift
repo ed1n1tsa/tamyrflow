@@ -6,7 +6,14 @@ struct ActivityEmptyStateView: View {
     var hasGoals: Bool
     var goals: [Goal]
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         ScrollView(showsIndicators: false) {
             VStack(spacing: 22) {
                 ZStack {

@@ -7,7 +7,14 @@ struct IndicatorCardView: View {
     private let sparkWidth: CGFloat = 96
     private let sparkHeight: CGFloat = 52
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         HStack(alignment: .center, spacing: 12) {
             iconBadge
 
@@ -24,19 +31,30 @@ struct IndicatorCardView: View {
                         .lineLimit(1)
                 }
 
+                #if TAMYRFLOW_BETA
+                valueText
+                if let trend = card.trendPercent {
+                    // One line under the value. Two lines when the font is enlarged or the word is long.
+                    ViewThatFits(in: .horizontal) {
+                        trendLabel(trend)
+                        VStack(alignment: .leading, spacing: 1) { trendParts(trend) }
+                            .foregroundStyle(Self.trendColor)
+                    }
+                    .padding(.top, -4)
+                }
+                #else
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(formattedValue)
-                        .font(AppFont.interBold(valueFontSize))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
+                    valueText
                         .layoutPriority(1)
 
                     if let trend = card.trendPercent {
                         trendLabel(trend)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             .layoutPriority(0)
                     }
                 }
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -118,7 +136,31 @@ struct IndicatorCardView: View {
         .accessibilityHidden(true)
     }
 
+    private var valueText: some View {
+        Text(formattedValue)
+            .font(AppFont.interBold(valueFontSize))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+    }
+
+    private static let trendColor = Color(red: 0.35, green: 0.88, blue: 0.58)
+
     private func trendLabel(_ percent: Double) -> some View {
+        HStack(spacing: 3) { trendParts(percent) }
+            .foregroundStyle(Self.trendColor)
+    }
+
+    @ViewBuilder
+    private func trendParts(_ percent: Double) -> some View {
+        Text(trendPercentText(percent))
+            .font(AppFont.interBold(11))
+        Text(L10n.Indicators.trendAvg)
+            .font(AppFont.interBold(11))
+            .opacity(0.9)
+    }
+
+    private func trendPercentText(_ percent: Double) -> String {
         let down = percent < 0
         let arrow = down ? "↓" : "↑"
         let absPct = abs(percent)
@@ -128,16 +170,7 @@ struct IndicatorCardView: View {
         } else {
             pctText = String(format: "%.0f%%", absPct)
         }
-        return HStack(spacing: 3) {
-            Text("\(arrow) \(pctText)")
-                .font(AppFont.interBold(11))
-            Text(L10n.Indicators.trendAvg)
-                .font(AppFont.interBold(11))
-                .opacity(0.9)
-        }
-        .foregroundStyle(Color(red: 0.35, green: 0.88, blue: 0.58))
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
+        return "\(arrow) \(pctText)"
     }
 
     private var formattedValue: String {
@@ -187,7 +220,14 @@ private struct IndicatorSparkline: View {
     let style: Style
     var isPlaceholder: Bool = false
 
+    #if TAMYRFLOW_BETA
+    @Environment(\.locale) private var appLocale
+    #endif
+
     var body: some View {
+        #if TAMYRFLOW_BETA
+        let _ = appLocale
+        #endif
         Canvas { context, size in
             guard values.count >= 2, size.width > 1, size.height > 1 else { return }
             let ink = accent.opacity(isPlaceholder ? 0.45 : 1)
