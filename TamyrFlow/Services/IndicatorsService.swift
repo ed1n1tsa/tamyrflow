@@ -14,6 +14,8 @@ final class IndicatorsService: ObservableObject {
     #if TAMYRFLOW_BETA
     /// Recent measurements from the same refresh that builds the cards. Used by home mini charts.
     @Published private(set) var recentSamples: [DashboardRecentSample] = []
+    /// Daily values of the period immediately before the selected one. Missing days are omitted.
+    @Published private(set) var previousDays: [String: [IndicatorDayPoint]] = [:]
     #endif
 
     private let auth: AuthService
@@ -57,7 +59,9 @@ final class IndicatorsService: ObservableObject {
 
     func setPeriod(_ period: IndicatorsPeriod) async {
         self.period = period
+        #if !TAMYRFLOW_BETA
         rangeEnd = Calendar.current.startOfDay(for: Date())
+        #endif
         await refresh()
     }
 
@@ -111,6 +115,7 @@ final class IndicatorsService: ObservableObject {
         guard let uid = auth.session?.user.id else {
             cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
             recentSamples = []
+            previousDays = [:]
             return
         }
         isLoading = true
@@ -121,6 +126,7 @@ final class IndicatorsService: ObservableObject {
         let start = rangeStart
         let end = rangeEnd
         let endExclusive = cal.date(byAdding: .day, value: 1, to: end) ?? end.addingTimeInterval(86_400)
+        let previousStart = cal.date(byAdding: .day, value: -period.dayCount, to: start) ?? start
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
@@ -137,7 +143,7 @@ final class IndicatorsService: ObservableObject {
                     .from("measurements")
                     .select("metric,value,value_secondary,recorded_at")
                     .eq("user_id", value: uid.uuidString)
-                    .gte("recorded_at", value: iso.string(from: start))
+                    .gte("recorded_at", value: iso.string(from: previousStart))
                     .lt("recorded_at", value: iso.string(from: endExclusive))
                     .order("recorded_at", ascending: false)
                     .order("id", ascending: false)
@@ -150,10 +156,23 @@ final class IndicatorsService: ObservableObject {
                 guard let date = Self.parseTimestamp(row.recorded_at) else { return nil }
                 return (row.metric, row.value, row.value_secondary, date)
             }
+            let currentRows = parsed.filter { $0.recorded_at >= start }
             cards = IndicatorKind.firstReleaseCases.map { kind in
-                buildCard(kind: kind, rows: parsed.filter { $0.metric == kind.metricKey }, start: start, end: end)
+                buildCard(kind: kind, rows: currentRows.filter { $0.metric == kind.metricKey }, start: start, end: end)
             }
-            recentSamples = parsed.suffix(400).map {
+            var previous: [String: [IndicatorDayPoint]] = [:]
+            let previousEnd = cal.date(byAdding: .day, value: -1, to: start) ?? start
+            for kind in IndicatorKind.firstReleaseCases {
+                let card = buildCard(
+                    kind: kind,
+                    rows: parsed.filter { $0.metric == kind.metricKey && $0.recorded_at < start },
+                    start: previousStart,
+                    end: previousEnd
+                )
+                previous[kind.metricKey] = card.series
+            }
+            previousDays = previous
+            recentSamples = currentRows.suffix(400).map {
                 DashboardRecentSample(metric: $0.metric, value: $0.value, secondary: $0.value_secondary, recordedAt: $0.recorded_at)
             }
             saveCards(userID: uid)

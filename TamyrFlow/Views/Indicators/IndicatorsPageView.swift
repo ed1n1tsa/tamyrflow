@@ -28,95 +28,9 @@ struct IndicatorsPageView: View {
     @Environment(\.appRouter) private var router
 
     var body: some View {
-        let _ = language.revision
-        ZStack {
-            GoalsBackgroundView()
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
-                    periodPills
-                    dateRangeButton
-                    if let error = service.lastError {
-                        InlineErrorBanner(message: error, retry: { Task { await service.refresh() } }, close: { service.lastError = nil })
-                    }
-                    LazyVStack(spacing: 12) {
-                        ForEach(service.cards) { card in
-                            Button {
-                                router?.push(.indicator(card.kind), initialPeriod: service.period == .days7 ? .week : .month)
-                            } label: {
-                                IndicatorCardView(card: card)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Button {
-                            router?.push(.hrv, initialPeriod: service.period == .days7 ? .week : .month)
-                        } label: {
-                            HRVIndicatorCard(days: service.period.dayCount, rangeEnd: service.rangeEnd)
-                        }
-                        .buttonStyle(.plain)
-                        Button {
-                            router?.push(.sleep)
-                        } label: {
-                            sleepCard
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.top, 2)
-                }
-                .padding(.horizontal, ProfileTheme.contentInset)
-                .padding(.top, 6)
-                .padding(.bottom, 20)
-            }
-            .refreshable {
-                Task { await watchSync.sync(.pull) }
-                await service.refresh()
-            }
-        }
-        .task {
-            sleepSync.loadLatestStoredSleepForHome()
-            HRVHistoryStore.shared.reload()
-            await service.refreshIfStale()
-        }
-        .onChange(of: watchSync.finishedAt) { _, _ in
-            Task { await service.refresh() }
-        }
-        .onChange(of: isActive) { _, active in
-            guard active else { return }
-            Task { await service.refreshIfStale() }
-        }
-        .onReturnToRoot(.metrics) {
-            Task { await service.refreshIfStale() }
-        }
-        .refreshOnReturn {
-            Task { await service.refreshIfDayChanged() }
-        }
-        .sheet(isPresented: $showCalendar) {
-            NavigationStack {
-                DatePicker(
-                    "",
-                    selection: $calendarDate,
-                    in: ...Date(),
-                    displayedComponents: .date
-                )
-                .datePickerStyle(.graphical)
-                .tint(ProfileTheme.accent)
-                .padding()
-                .navigationTitle(L10n.Indicators.pickDate)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(L10n.Goals.done) {
-                            showCalendar = false
-                            Task { await service.setRangeEnd(calendarDate) }
-                        }
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
-            .preferredColorScheme(.dark)
-        }
+        BetaIndicatorsView(service: service, isActive: isActive)
     }
+
     #else
     var body: some View {
         NavigationStack {

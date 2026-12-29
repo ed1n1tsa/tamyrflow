@@ -1190,6 +1190,23 @@ enum L10n {
         static var screenTitle: String { tr("ind_screen_title") }
         static var subtitle: String { tr("ind_subtitle") }
         static var pickDate: String { tr("ind_pick_date") }
+        static var periodAverages: String { tr("ind_period_averages") }
+        static var averagePeriod: String { tr("ind_average_period") }
+        static var coverageFormat: String { tr("ind_coverage_format") }
+        static var noPeriodData: String { tr("ind_no_period_data") }
+        static var previousPeriod: String { tr("ind_previous_period") }
+        static var change: String { tr("ind_change") }
+        static var noChange: String { tr("ind_no_change") }
+        static var notEnoughCompare: String { tr("ind_not_enough_compare") }
+        static var expand: String { tr("ind_expand") }
+        static var collapse: String { tr("ind_collapse") }
+        static var morePulse: String { tr("ind_more_pulse") }
+        static var moreOxygen: String { tr("ind_more_oxygen") }
+        static var moreTemperature: String { tr("ind_more_temperature") }
+        static var morePressure: String { tr("ind_more_pressure") }
+        static var moreHRV: String { tr("ind_more_hrv") }
+        static var moreSteps: String { tr("ind_more_steps") }
+        static var moreSleep: String { tr("ind_more_sleep") }
         static var trendAvg: String { tr("ind_trend_avg") }
         static var sleepValueFormat: String { tr("ind_sleep_value_format") }
         static var period7: String { tr("ind_period_7") }
