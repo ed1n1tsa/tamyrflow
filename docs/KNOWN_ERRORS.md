@@ -16,6 +16,14 @@
 
 ---
 
+## 2026-12-29 — Сборка Beta 23: `legacyBody` экрана HRV
+
+- Место: `HRVPageView.swift`. [Лог Xcode](https://github.com/ed1n1tsa/tamyrflow/actions/runs/52502188218/job/162426646067).
+- Текст: `function declares an opaque return type, but has no return statements in its body from which to infer an underlying type`.
+- Причина: старый экран оставили в `legacyBody`. У `body` неявный `ViewBuilder`, у другого свойства его нет, поэтому `let` перед `ZStack` перестал быть допустимым.
+- Исправление: Beta-экран HRV показывает только новый `MetricHRVDetailPage`. Не оставлять многооператорный `some View` без `@ViewBuilder` или `return`.
+- Проверка: синтаксический разбор. Повторная сборка Xcode ещё не подтверждена. PR #27.
+
 ## 2026-12-29 — SpO₂ на детальной странице показывал единицу пульса и шкалу до 120%
 
 - Место: детальные страницы показателей Beta 22. Замечание пользователя по экрану кислорода.

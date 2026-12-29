@@ -350,5 +350,33 @@ enum MetricDetailLogic {
     static func showsClockTime(period: PulsePeriod, isAggregate: Bool) -> Bool {
         period == .day && !isAggregate
     }
+
+    /// Month title uses the calendar month only when the loaded window stays inside one month.
+    static func monthTitleDate(start: Date, end: Date, calendar: Calendar) -> Date? {
+        let startParts = calendar.dateComponents([.year, .month], from: start)
+        let endParts = calendar.dateComponents([.year, .month], from: end)
+        guard startParts.year == endParts.year, startParts.month == endParts.month else { return nil }
+        return end
+    }
+
+    static func historyDays(_ dates: [Date], calendar: Calendar) -> [Date] {
+        var seen = Set<String>()
+        var days: [Date] = []
+        for date in dates.sorted(by: >) {
+            let day = calendar.startOfDay(for: date)
+            let key = dayKey(day, calendar: calendar)
+            if seen.insert(key).inserted { days.append(day) }
+        }
+        return days
+    }
+
+    static func stepDaySummary(points: [MetricPlotPoint], dayTotal: Double?) -> (total: Double?, average: Double?, maximum: Double?, hourly: Bool) {
+        let hourly = points.count > 1
+        if hourly {
+            let values = points.map(\.value)
+            return (dayTotal, mean(values), values.max(), true)
+        }
+        return (dayTotal, dayTotal, dayTotal, false)
+    }
 }
 #endif

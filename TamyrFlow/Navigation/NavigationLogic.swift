@@ -23,6 +23,7 @@ enum AppRoute: Hashable {
     case hrvDiagnostics
     #if TAMYRFLOW_BETA
     case hrv
+    case hrvHistory
     #endif
 
     enum MetricRoute: String, Hashable, CaseIterable {

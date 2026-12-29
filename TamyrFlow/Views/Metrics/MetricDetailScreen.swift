@@ -22,6 +22,8 @@ struct MetricDetailScreen: View {
     var extra: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appRouter) private var router
+    var stepsGoal: Double? = nil
     @State private var selectedID: String?
     @State private var showCalendar = false
     @State private var showFullscreen = false
@@ -40,7 +42,8 @@ struct MetricDetailScreen: View {
     }
     private var stats: MetricPeriodStats { MetricDetailLogic.stats(visible, kind: kind) }
     private var selectedPoint: MetricPlotPoint? {
-        points.first { $0.id == selectedID } ?? points.last
+        if let selectedID, let point = points.first(where: { $0.id == selectedID }) { return point }
+        return points.last
     }
 
     var body: some View {
@@ -65,6 +68,7 @@ struct MetricDetailScreen: View {
                         if kind == .bloodPressure { legend }
                         chartBlock(height: 200)
                         statsRow
+                        if kind == .steps { stepsGoalRow }
                         Rectangle().fill(MetricDetailStyle.divider).frame(height: 0.5)
                         recentBlock
                         if showsMeasure {
@@ -101,26 +105,37 @@ struct MetricDetailScreen: View {
     }
 
     private var header: some View {
-        HStack(spacing: 4) {
-            AppHeaderBackButton()
+        ZStack {
             Text(title)
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(MetricDetailStyle.primaryText)
                 .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.65)
                 .lineLimit(2)
-                .frame(maxWidth: .infinity)
-            Button { showCalendar = true } label: {
-                Image(systemName: "calendar")
-                    .font(.system(size: 21, weight: .regular))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                .padding(.horizontal, 56)
+            HStack {
+                Button { router?.pop() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.Nav.back)
+                Spacer()
+                Button { showCalendar = true } label: {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.MetricDetail.pickDate)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.MetricDetail.pickDate)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 8)
         .frame(minHeight: 50)
     }
 
@@ -130,6 +145,9 @@ struct MetricDetailScreen: View {
             return MetricDetailFormat.dayTitle(end, today: today, calendar: calendar)
         }
         let start = window.start
+        if period == .month, let month = MetricDetailLogic.monthTitleDate(start: start, end: end, calendar: calendar) {
+            return MetricDetailFormat.monthTitle(month)
+        }
         return MetricDetailFormat.rangeTitle(start: start, end: end)
     }
 
@@ -153,7 +171,7 @@ struct MetricDetailScreen: View {
                 Text(caption(for: point))
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(MetricDetailStyle.secondaryText)
-                if selectedID != nil, selectedID != points.last?.id {
+                if selectedID != nil {
                     Button(L10n.MetricDetail.backToLatest) { selectedID = nil }
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(MetricDetailStyle.link)
@@ -208,7 +226,15 @@ struct MetricDetailScreen: View {
                     .foregroundStyle(MetricDetailStyle.tertiaryText)
                     .frame(maxWidth: .infinity, minHeight: height)
             } else if kind == .steps {
-                MetricStepsChart(points: points, selectedID: selectedPoint?.id, height: height) { select($0) }
+                MetricStepsChart(
+                    points: points,
+                    period: period,
+                    windowStart: window.start,
+                    windowEnd: window.endExclusive,
+                    selectedID: selectedID,
+                    height: height,
+                    onSelect: select
+                )
             } else {
                 MetricLineChart(
                     kind: kind,
@@ -216,7 +242,7 @@ struct MetricDetailScreen: View {
                     period: period,
                     windowStart: window.start,
                     windowEnd: period == .day ? window.endExclusive : window.endExclusive,
-                    selectedID: selectedPoint?.id,
+                    selectedID: selectedID,
                     height: height,
                     onSelect: select
                 )
@@ -255,14 +281,19 @@ struct MetricDetailScreen: View {
 
     private var statItems: [(String, String)] {
         if kind == .steps {
-            let totals = dailyStepTotals
-            let summary = period == .day
-                ? (total: visible.map(\.value).max(), average: visible.map(\.value).max(), maximum: points.map(\.value).max())
-                : MetricDetailLogic.stepPeriodStats(dailyTotals: totals)
+            if period == .day {
+                let summary = MetricDetailLogic.stepDaySummary(points: points, dayTotal: visible.map(\.value).max())
+                return [
+                    (L10n.MetricDetail.stepsTotal, MetricDetailFormat.number(summary.total, kind: .steps)),
+                    (summary.hourly ? L10n.MetricDetail.stepsHourAverage : L10n.MetricDetail.stepsDayAverage, MetricDetailFormat.number(summary.average, kind: .steps)),
+                    (summary.hourly ? L10n.MetricDetail.stepsHourMaximum : L10n.MetricDetail.stepsDayMaximum, MetricDetailFormat.number(summary.maximum, kind: .steps))
+                ]
+            }
+            let summary = MetricDetailLogic.stepPeriodStats(dailyTotals: dailyStepTotals)
             return [
                 (L10n.MetricDetail.stepsTotal, MetricDetailFormat.number(summary.total, kind: .steps)),
-                (period == .day ? L10n.MetricDetail.stepsHourAverage : L10n.MetricDetail.stepsDayAverage, MetricDetailFormat.number(summary.average, kind: .steps)),
-                (period == .day ? L10n.MetricDetail.stepsHourMaximum : L10n.MetricDetail.stepsDayMaximum, MetricDetailFormat.number(summary.maximum, kind: .steps))
+                (L10n.MetricDetail.stepsDayAverage, MetricDetailFormat.number(summary.average, kind: .steps)),
+                (L10n.MetricDetail.stepsDayMaximum, MetricDetailFormat.number(summary.maximum, kind: .steps))
             ]
         }
         if kind == .bloodPressure {
@@ -311,7 +342,7 @@ struct MetricDetailScreen: View {
                             .font(.system(size: 16))
                             .foregroundStyle(MetricDetailStyle.secondaryText)
                         Spacer()
-                        Text(MetricDetailFormat.valueWithUnit(row, kind: kind))
+                        Text(recentValue(row))
                             .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(.white)
                             .monospacedDigit()
@@ -333,6 +364,35 @@ struct MetricDetailScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var stepsGoalRow: some View {
+        if let stepsGoal, stepsGoal > 0 {
+            let total = period == .day ? (visible.map(\.value).max() ?? 0) : dailyStepTotals.reduce(0, +)
+            let ratio = min(1, max(0, total / stepsGoal))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(L10n.MetricDetail.stepsGoal)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(MetricDetailStyle.secondaryText)
+                    Spacer()
+                    Text("\(MetricDetailFormat.number(total, kind: .steps)) / \(MetricDetailFormat.number(stepsGoal, kind: .steps))")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(MetricDetailStyle.segmentBackground)
+                        Capsule()
+                            .fill(MetricDetailStyle.primary(.steps))
+                            .frame(width: geo.size.width * ratio)
+                    }
+                }
+                .frame(height: 6)
+            }
+        }
     }
 
     private var calendarSheet: some View {
@@ -374,9 +434,10 @@ struct MetricDetailScreen: View {
                     selectedID = nil
                     onPeriodChange(next)
                 }
-                chartBlock(height: 360)
+                GeometryReader { geo in
+                    chartBlock(height: max(220, geo.size.height - 8))
+                }
                 statsRow
-                Spacer(minLength: 0)
             }
             .padding(20)
         }
@@ -396,10 +457,19 @@ struct MetricDetailScreen: View {
         if period == .day {
             return L10n.MetricDetail.dayTotal
         }
+        if kind == .steps, point.isAggregate, period == .day, points.count > 1 {
+            return String(format: L10n.MetricDetail.atTime, MetricDetailFormat.clock(point.date))
+        }
         if period == .week {
             return String(format: L10n.MetricDetail.dayAverage, MetricDetailFormat.dayMonth(point.date))
         }
         return String(format: L10n.MetricDetail.dayAverage, MetricDetailFormat.dayMonth(point.date))
+    }
+
+    private func recentValue(_ row: MetricSample) -> String {
+        if kind == .bloodPressure { return MetricDetailFormat.pair(row) }
+        if kind == .spo2 { return "\(MetricDetailFormat.number(row.value, kind: kind))%" }
+        return MetricDetailFormat.valueWithUnit(row, kind: kind)
     }
 
     private func recentTime(_ date: Date) -> String {
@@ -437,6 +507,7 @@ struct MetricPeriodSelector: View {
     let period: PulsePeriod
     var reduceMotion: Bool
     let onSelect: (PulsePeriod) -> Void
+    @Namespace private var selection
 
     var body: some View {
         HStack(spacing: 0) {
@@ -450,6 +521,7 @@ struct MetricPeriodSelector: View {
                             if item == period {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(MetricDetailStyle.selectedSegment)
+                                    .matchedGeometryEffect(id: "period", in: selection)
                             }
                         }
                 }
@@ -560,7 +632,7 @@ struct MetricLineChart: View {
                 }
             }
             .frame(height: height)
-            xLabels
+            xLabels(plotWidthInset: 42)
         }
     }
 
@@ -634,17 +706,17 @@ struct MetricLineChart: View {
         let showAll = points.count <= 48
         return ForEach(points) { point in
             let selected = point.id == selectedID
-            Circle()
-                .fill(selected ? Color.white : MetricDetailStyle.secondary(kind))
-                .frame(width: selected ? 8 : 3.5, height: selected ? 8 : 3.5)
-                .opacity(showAll || selected ? 1 : 0)
+            marker(selected: selected, color: kind == .bloodPressure ? MetricDetailStyle.primary(kind) : MetricDetailStyle.secondary(kind), showAll: showAll)
                 .position(position(point.date, value: point.value, axis: axis, plot: plot))
             if kind == .bloodPressure, let secondary = point.secondary {
-                Circle()
-                    .fill(selected ? Color.white : MetricDetailStyle.secondary(kind))
-                    .frame(width: selected ? 8 : 3.5, height: selected ? 8 : 3.5)
-                    .opacity(showAll || selected ? 1 : 0)
+                marker(selected: selected, color: MetricDetailStyle.secondary(kind), showAll: showAll)
                     .position(position(point.date, value: secondary, axis: axis, plot: plot))
+            }
+            if selected {
+                Circle()
+                    .stroke(MetricDetailStyle.primary(kind).opacity(0.45), lineWidth: 3)
+                    .frame(width: 16, height: 16)
+                    .position(position(point.date, value: point.value, axis: axis, plot: plot))
             }
         }
     }
@@ -671,27 +743,41 @@ struct MetricLineChart: View {
         }
     }
 
-    private var xLabels: some View {
-        HStack {
-            ForEach(labels, id: \.self) { label in
-                Text(label)
-                    .font(.system(size: 11))
-                    .foregroundStyle(MetricDetailStyle.tertiaryText)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.trailing, 36)
+    private func marker(selected: Bool, color: Color, showAll: Bool) -> some View {
+        Circle()
+            .fill(selected ? Color.white : color)
+            .frame(width: selected ? 8 : 3.5, height: selected ? 8 : 3.5)
+            .opacity(showAll || selected ? 1 : 0)
     }
 
-    private var labels: [String] {
+    private func xLabels(plotWidthInset: CGFloat) -> some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width - plotWidthInset)
+            ForEach(Array(labelItems.enumerated()), id: \.offset) { _, item in
+                Text(item.label)
+                    .font(.system(size: 11))
+                    .foregroundStyle(MetricDetailStyle.tertiaryText)
+                    .position(x: min(width - 14, max(14, width * item.fraction)), y: 8)
+            }
+        }
+        .frame(height: 16)
+    }
+
+    private var labelItems: [(label: String, fraction: Double)] {
         switch period {
-        case .day: return ["00:00", "06:00", "12:00", "18:00"]
+        case .day:
+            return [("00:00", 0), ("06:00", 0.25), ("12:00", 0.5), ("18:00", 0.75)]
         case .week:
             return (0..<7).compactMap { offset in
-                Calendar.current.date(byAdding: .day, value: offset, to: windowStart).map(MetricDetailFormat.weekday)
+                guard let date = Calendar.current.date(byAdding: .day, value: offset, to: windowStart) else { return nil }
+                return (MetricDetailFormat.weekday(date), (Double(offset) + 0.5) / 7)
             }
         case .month:
-            return ["1", "7", "14", "21", "28"]
+            let days = max(1, Calendar.current.dateComponents([.day], from: windowStart, to: windowEnd).day ?? 30)
+            return [0, 6, 13, 20, 27].compactMap { offset in
+                guard offset < days, let date = Calendar.current.date(byAdding: .day, value: offset, to: windowStart) else { return nil }
+                return ("\(Calendar.current.component(.day, from: date))", (Double(offset) + 0.5) / Double(days))
+            }
         }
     }
 
@@ -729,39 +815,134 @@ struct MetricLineChart: View {
 
 struct MetricStepsChart: View {
     let points: [MetricPlotPoint]
+    let period: PulsePeriod
+    let windowStart: Date
+    let windowEnd: Date
     let selectedID: String?
     let height: CGFloat
     let onSelect: (String) -> Void
 
     var body: some View {
         let axis = MetricDetailLogic.axis(kind: .steps, values: points.map(\.value))
-        GeometryReader { geo in
-            let width = geo.size.width
-            HStack(alignment: .bottom, spacing: 4) {
-                ForEach(points) { point in
-                    let ratio = axis.maximum > 0 ? point.value / axis.maximum : 0
-                    Button { onSelect(point.id) } label: {
+        VStack(spacing: 6) {
+            GeometryReader { geo in
+                let plot = CGRect(x: 0, y: 8, width: max(1, geo.size.width - 42), height: max(1, geo.size.height - 12))
+                ZStack(alignment: .topLeading) {
+                    Path { path in
+                        for tick in axis.ticks {
+                            let y = yPosition(tick, axis: axis, plot: plot)
+                            path.move(to: CGPoint(x: plot.minX, y: y))
+                            path.addLine(to: CGPoint(x: plot.maxX, y: y))
+                        }
+                    }
+                    .stroke(MetricDetailStyle.grid, style: StrokeStyle(lineWidth: 0.6, dash: [3, 4]))
+                    ForEach(points) { point in
+                        let selected = point.id == selectedID
+                        let top = yPosition(point.value, axis: axis, plot: plot)
+                        let barHeight = max(4, plot.maxY - top)
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .fill(
                                 LinearGradient(
                                     colors: [
-                                        MetricDetailStyle.secondary(.steps).opacity(point.id == selectedID ? 1 : 0.75),
-                                        MetricDetailStyle.primary(.steps).opacity(point.id == selectedID ? 1 : 0.55)
+                                        MetricDetailStyle.secondary(.steps).opacity(selected ? 1 : 0.8),
+                                        MetricDetailStyle.primary(.steps).opacity(selected ? 1 : 0.55)
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
                             )
-                            .frame(height: max(4, (height - 8) * ratio))
+                            .frame(width: barWidth(plot: plot), height: barHeight)
+                            .position(x: xPosition(point.date, plot: plot), y: plot.maxY - barHeight / 2)
+                            .accessibilityLabel(MetricDetailFormat.number(point.value, kind: .steps))
                     }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel(MetricDetailFormat.number(point.value, kind: .steps))
+                    ForEach(axis.ticks, id: \.self) { tick in
+                        Text(MetricDetailFormat.axisLabel(tick, kind: .steps))
+                            .font(.system(size: 12))
+                            .foregroundStyle(MetricDetailStyle.secondaryText)
+                            .position(x: min(geo.size.width - 16, plot.maxX + 20), y: yPosition(tick, axis: axis, plot: plot))
+                    }
+                    ChartScrubOverlay { x in
+                        select(x: x, width: plot.width)
+                    }
+                    .frame(width: plot.width, height: geo.size.height)
                 }
             }
-            .frame(width: width, height: height, alignment: .bottom)
+            .frame(height: height)
+            xLabels
         }
-        .frame(height: height)
+    }
+
+    private var xLabels: some View {
+        HStack {
+            Text(leadingLabel)
+            Spacer()
+            Text(trailingLabel)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(MetricDetailStyle.tertiaryText)
+        .padding(.trailing, 36)
+    }
+
+    private var leadingLabel: String {
+        if period == .day, points.count > 1 { return "00:00" }
+        return MetricDetailFormat.dayMonth(windowStart)
+    }
+
+    private var trailingLabel: String {
+        if period == .day, points.count > 1 { return "18:00" }
+        let end = Calendar.current.date(byAdding: .day, value: -1, to: windowEnd) ?? windowStart
+        return MetricDetailFormat.dayMonth(end)
+    }
+
+    private func barWidth(plot: CGRect) -> CGFloat {
+        let slots = period == .day && points.count > 1 ? 24 : max(points.count, 1)
+        return max(3, min(14, plot.width / CGFloat(slots) - 3))
+    }
+
+    private func xPosition(_ date: Date, plot: CGRect) -> CGFloat {
+        let start = windowStart
+        let end = windowEnd
+        let fraction = MetricDetailLogic.fraction(of: date, start: start, end: end)
+        return plot.minX + plot.width * fraction
+    }
+
+    private func yPosition(_ value: Double, axis: MetricAxis, plot: CGRect) -> CGFloat {
+        let span = max(axis.maximum - axis.minimum, 0.001)
+        let ratio = (value - axis.minimum) / span
+        return plot.maxY - plot.height * ratio
+    }
+
+    private func select(x: CGFloat, width: CGFloat) {
+        let fraction = width > 0 ? Double(x / width) : 0
+        let target = MetricDetailLogic.date(at: fraction, start: windowStart, end: windowEnd)
+        guard let index = MetricDetailLogic.nearestIndex(dates: points.map(\.date), to: target) else { return }
+        onSelect(points[index].id)
     }
 }
+
+#if DEBUG
+#Preview("Pulse detail") {
+    MetricDetailScreen(
+        kind: .pulse,
+        title: "Pulse",
+        period: .constant(.day),
+        rangeEnd: .constant(Calendar.current.startOfDay(for: Date())),
+        samples: [
+            MetricSample(id: "1", date: Date().addingTimeInterval(-3600), value: 68, secondary: nil),
+            MetricSample(id: "2", date: Date(), value: 72, secondary: nil)
+        ],
+        isLoading: false,
+        errorText: nil,
+        watchConnected: true,
+        showsMeasure: true,
+        measureTitle: "Measure",
+        measureIcon: "waveform.path.ecg",
+        onMeasure: {},
+        onConnect: {},
+        onHistory: {},
+        onPeriodChange: { _ in },
+        onDateChange: { _ in }
+    )
+}
+#endif
 #endif

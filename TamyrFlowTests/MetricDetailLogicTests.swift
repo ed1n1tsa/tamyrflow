@@ -141,6 +141,53 @@ final class MetricDetailLogicTests: XCTestCase {
         XCTAssertEqual(noon.timeIntervalSince(day), 12 * 3600, accuracy: 1)
     }
 
+    func testMonthTitleOnlyWhenWindowStaysInOneMonth() {
+        let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1))!
+        let end = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29))!
+        XCTAssertEqual(MetricDetailLogic.monthTitleDate(start: start, end: end, calendar: calendar), end)
+        let previous = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30))!
+        XCTAssertNil(MetricDetailLogic.monthTitleDate(start: previous, end: end, calendar: calendar))
+    }
+
+    func testHistoryDaysAreNewestFirstAndUnique() {
+        let dates = [
+            day.addingTimeInterval(3600),
+            day.addingTimeInterval(7200),
+            day.addingTimeInterval(-3600)
+        ]
+        let days = MetricDetailLogic.historyDays(dates, calendar: calendar)
+        XCTAssertEqual(days.count, 2)
+        XCTAssertEqual(days.first, day)
+    }
+
+    func testDayStepSummaryDoesNotInventHourlyValues() {
+        let totalOnly = [MetricPlotPoint(id: "steps-day", date: day, value: 4582, secondary: nil, connected: false, isAggregate: true)]
+        let summary = MetricDetailLogic.stepDaySummary(points: totalOnly, dayTotal: 4582)
+        XCTAssertFalse(summary.hourly)
+        XCTAssertEqual(summary.average, 4582)
+        let hours = [
+            MetricPlotPoint(id: "a", date: day.addingTimeInterval(3600), value: 100, secondary: nil, connected: false, isAggregate: true),
+            MetricPlotPoint(id: "b", date: day.addingTimeInterval(7200), value: 300, secondary: nil, connected: false, isAggregate: true)
+        ]
+        let hourly = MetricDetailLogic.stepDaySummary(points: hours, dayTotal: 400)
+        XCTAssertTrue(hourly.hourly)
+        XCTAssertEqual(hourly.average, 200)
+        XCTAssertEqual(hourly.maximum, 300)
+        XCTAssertEqual(hourly.total, 400)
+    }
+
+    func testFutureMeasurementsStayOutOfTheDayWindow() {
+        let window = MetricDetailLogic.window(period: .day, endingOn: day, calendar: calendar)
+        let future = MetricSample(id: "future", date: window.endExclusive.addingTimeInterval(60), value: 80, secondary: nil)
+        let points = MetricDetailLogic.plotPoints(
+            MetricDetailLogic.inWindow([sample(30, 70), future], start: window.start, endExclusive: window.endExclusive),
+            kind: .pulse,
+            period: .day,
+            calendar: calendar
+        )
+        XCTAssertEqual(points.map(\.value), [70])
+    }
+
     func testHRVPlotKeepsSDKValues() {
         let samples = [sample(10, 42), sample(20, 77)]
         let points = MetricDetailLogic.plotPoints(samples, kind: .hrv, period: .day, calendar: calendar)

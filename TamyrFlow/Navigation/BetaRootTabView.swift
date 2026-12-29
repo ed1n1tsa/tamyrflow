@@ -32,6 +32,7 @@ struct BetaRootTabView: View {
             }
         }
         .environment(\.appRouter, router)
+        .environmentObject(goals)
         .environment(\.locale, Locale(identifier: language.code.bundleCode))
         .fullScreenCover(item: router.modalBinding, onDismiss: { router.modalDidDismiss() }) { modal in
             switch modal {
@@ -80,6 +81,7 @@ struct BetaRootTabView: View {
                         .toolbar(.hidden, for: .navigationBar)
                         .environment(\.currentTab, tab)
                         .environment(\.appRouter, router)
+                        .environmentObject(goals)
                 }
         }
         .environment(\.currentTab, tab)
@@ -102,11 +104,11 @@ struct BetaRootTabView: View {
         case .pulse:
             PulsePageView(service: pulseService(tab))
         case .pulseHistory:
-            PulseHistoryView(service: pulseService(tab))
+            MetricPulseHistoryPage(service: pulseService(tab))
         case .metric(let metric):
             VitalMetricPageView(service: metricService(metric, tab))
         case .metricHistory(let metric):
-            VitalMetricHistoryView(service: metricService(metric, tab))
+            MetricVitalHistoryPage(service: metricService(metric, tab))
         case .sleep:
             SleepMetricPageView()
         case .myWatch:
@@ -135,6 +137,8 @@ struct BetaRootTabView: View {
             GoalsHistoryView(service: goals)
         case .hrv:
             HRVPageView()
+        case .hrvHistory:
+            MetricHRVHistoryPage()
         case .hrvDiagnostics:
             HRVDiagnosticsView()
         case .activityDetail(let id):

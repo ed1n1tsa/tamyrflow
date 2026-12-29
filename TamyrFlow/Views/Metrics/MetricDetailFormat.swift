@@ -64,10 +64,24 @@ enum MetricDetailFormat {
     }
 
     static func rangeTitle(start: Date, end: Date) -> String {
+        let formatter = DateIntervalFormatter()
+        formatter.locale = locale
+        formatter.dateTemplate = "d MMMM"
+        return formatter.string(from: start, to: end)
+    }
+
+    static func monthTitle(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.setLocalizedDateFormatFromTemplate("d MMM")
-        return "\(formatter.string(from: start)) – \(formatter.string(from: end))"
+        formatter.setLocalizedDateFormatFromTemplate("LLLL yyyy")
+        return formatter.string(from: date)
+    }
+
+    static func historyDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.setLocalizedDateFormatFromTemplate("d MMMM yyyy")
+        return formatter.string(from: date)
     }
 
     static func dayMonth(_ date: Date) -> String {

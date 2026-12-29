@@ -147,6 +147,7 @@ struct MetricPulseDetailPage: View {
 
 struct MetricVitalDetailPage: View {
     @ObservedObject var service: VitalMetricService
+    @EnvironmentObject private var goals: GoalsService
     @Environment(\.appRouter) private var router
     @EnvironmentObject private var language: LanguageStore
     @State private var collapsed = false
@@ -182,7 +183,7 @@ struct MetricVitalDetailPage: View {
                 errorText: errorText ?? service.lastError,
                 watchConnected: service.isWatchConnected,
                 showsMeasure: service.kind != .steps,
-                measureTitle: L10n.Vital.measureNow(for: service.kind),
+                measureTitle: service.kind == .spo2 ? L10n.MetricDetail.measureSpo2 : L10n.Vital.measureNow(for: service.kind),
                 measureIcon: measureIcon,
                 onMeasure: { Task { await service.measureNow() } },
                 onConnect: { connectPrompt = true },
@@ -193,9 +194,13 @@ struct MetricVitalDetailPage: View {
                 },
                 onPeriodChange: { next in Task { await changePeriod(next) } },
                 onDateChange: { date in Task { await changeDate(date) } },
-                extra: AnyView(about)
+                extra: AnyView(about),
+                stepsGoal: goals.goals.first(where: { $0.category == .steps && $0.isActive })?.targetValue
             )
             overlay
+        }
+        .task {
+            if service.kind == .steps { await goals.refreshIfStale() }
         }
         .task { await service.refreshIfStale() }
         .refreshable { await service.refresh() }
@@ -314,6 +319,7 @@ struct MetricVitalDetailPage: View {
 
 struct MetricHRVDetailPage: View {
     @ObservedObject var store: HRVHistoryStore
+    @Environment(\.appRouter) private var router
     @EnvironmentObject private var language: LanguageStore
     @State private var period: PulsePeriod = .day
     @State private var rangeEnd = Calendar.current.startOfDay(for: Date())
@@ -336,7 +342,7 @@ struct MetricHRVDetailPage: View {
             measureIcon: "",
             onMeasure: {},
             onConnect: {},
-            onHistory: {},
+            onHistory: { router?.push(.hrvHistory) },
             onPeriodChange: { period = $0 },
             onDateChange: { rangeEnd = Calendar.current.startOfDay(for: $0) },
             extra: AnyView(hrvExtra)
@@ -353,8 +359,8 @@ struct MetricHRVDetailPage: View {
         )
         return VStack(alignment: .leading, spacing: 10) {
             hrvLine(L10n.HRV.count, stats.map { "\($0.count)" } ?? "—")
-            hrvLine(L10n.HRV.dayAverage, stats?.dayAverage.map(HRVStyle.number) ?? "—", note: "08:00–24:00")
-            hrvLine(L10n.HRV.nightAverage, stats?.nightAverage.map(HRVStyle.number) ?? "—", note: "00:00–08:00")
+            hrvLine(L10n.HRV.dayAverage, stats?.dayAverage.map { HRVStyle.number($0) } ?? "—", note: "08:00–24:00")
+            hrvLine(L10n.HRV.nightAverage, stats?.nightAverage.map { HRVStyle.number($0) } ?? "—", note: "00:00–08:00")
             Text(L10n.HRV.aboutTitle)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)

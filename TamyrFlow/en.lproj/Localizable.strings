@@ -1100,3 +1100,8 @@ Open the email and enter the code below.";
 "metric_steps_day_maximum" = "Daily maximum";
 "metric_steps_hour_average" = "Hourly average";
 "metric_steps_hour_maximum" = "Hourly maximum";
+"metric_steps_goal" = "Goal progress";
+"metric_measure_spo2" = "Measure SpO₂";
+"metric_history_title" = "Measurement history";
+"metric_week_average" = "Weekly average";
+"metric_month_average" = "Monthly average";

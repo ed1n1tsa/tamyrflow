@@ -1096,3 +1096,8 @@
 "metric_steps_day_maximum" = "Максимум за день";
 "metric_steps_hour_average" = "Среднее за час";
 "metric_steps_hour_maximum" = "Максимум за час";
+"metric_steps_goal" = "Прогресс цели";
+"metric_measure_spo2" = "Измерить SpO₂";
+"metric_history_title" = "История измерений";
+"metric_week_average" = "Среднее за неделю";
+"metric_month_average" = "Среднее за месяц";

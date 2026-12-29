@@ -531,6 +531,11 @@ enum L10n {
         static var stepsDayMaximum: String { tr("metric_steps_day_maximum") }
         static var stepsHourAverage: String { tr("metric_steps_hour_average") }
         static var stepsHourMaximum: String { tr("metric_steps_hour_maximum") }
+        static var stepsGoal: String { tr("metric_steps_goal") }
+        static var measureSpo2: String { tr("metric_measure_spo2") }
+        static var historyTitle: String { tr("metric_history_title") }
+        static var weekAverage: String { tr("metric_week_average") }
+        static var monthAverage: String { tr("metric_month_average") }
     }
 
     enum HRV {
