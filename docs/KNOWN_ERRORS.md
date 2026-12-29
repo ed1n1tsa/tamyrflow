@@ -16,6 +16,16 @@
 
 ---
 
+## 2026-12-29 — Beta: главная не собиралась без импорта VeepooBleSDK
+
+- Место: `TamyrFlow/Views/Dashboard/BetaDashboardView.swift`, чтение `connectedDevice?.deviceAddress`.
+- Текст ошибки: `Property 'deviceAddress' is not available due to missing import of defining module 'VeepooBleSDK'`. Пользователь сообщил ошибку при сборке Beta 1.1.1 (25) на физическом Mac.
+- Причина: `connectedDevice` имеет тип `VPPeripheralModel` из VeepooBleSDK. Swift не открывает свойство этого типа, если файл не импортирует модуль, где свойство объявлено. `pairedDeviceAddress` объявлен в `BleService` и сам по себе импорт SDK не требует.
+- Исправление: в `BetaDashboardView.swift` добавлен `import VeepooBleSDK`. Остальные новые файлы Beta проверены: свойство типа из SDK без этого импорта читает только этот файл. `DashboardStepLocalReader.swift` импорт уже содержит.
+- Как избежать повторения: файл, который читает поле `VPPeripheralModel` или другого типа SDK, импортирует `VeepooBleSDK`, даже если тип приходит через `BleService`.
+- Статус проверки: исправление внесено по тексту ошибки. Локальная сборка Xcode в этой среде недоступна. Сборка подтверждается CI на macOS.
+- Коммит или PR: PR #27.
+
 ## 2026-12-29 — Главная: мини-график сна выходил за экран, дневные шаги были одним столбиком
 
 - Место: `DashboardCharts.swift`, `BetaDashboardView.swift`.

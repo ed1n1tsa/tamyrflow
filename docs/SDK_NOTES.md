@@ -24,6 +24,7 @@
 - Не использовать тип `NSUInteger` в Swift-сигнатурах. Его нет в Swift. Для `NSUInteger` из SDK использовать `UInt`.
 - Не передавать `UInt` в параметр `Int` без явного преобразования. Сначала сверить тип свойства в заголовке.
 - `NSInteger` в Swift обычно доступен через Foundation как `Int`, но в новом Swift-коде лучше сразу писать `Int`, если свойство SDK импортировано как `Int`.
+- Файл, который читает свойство типа из SDK, например `connectedDevice?.deviceAddress`, импортирует `VeepooBleSDK`. Без этого импорта Swift сообщает, что свойство недоступно из-за missing import of defining module `VeepooBleSDK`.
 
 Источник ошибки компиляции: `TamyrFlow/Diagnostics/WatchCapabilityDiagnostics.swift`, PR #26.
 

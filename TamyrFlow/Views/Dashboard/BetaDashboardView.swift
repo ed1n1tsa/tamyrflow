@@ -3,6 +3,7 @@ import Auth
 import Supabase
 import SwiftUI
 import UIKit
+import VeepooBleSDK
 
 struct BetaDashboardView: View {
     @ObservedObject var indicators: IndicatorsService
