@@ -1101,3 +1101,17 @@
 "metric_history_title" = "Өлшемдер тарихы";
 "metric_week_average" = "Апталық орташа";
 "metric_month_average" = "Айлық орташа";
+"home_notifications" = "Хабарландырулар";
+"home_watch_fallback" = "Сағат";
+"home_sync_at" = "Синхрондау %@";
+"home_sync_unknown" = "Синхрондау уақыты белгісіз";
+"home_hourly_unavailable" = "Бұл күннің сағаттық қадамдары жоқ";
+"home_total_day" = "Күн бойынша";
+"home_total_week" = "Апта бойынша";
+"home_total_month" = "Ай бойынша";
+"home_steps_details" = "Қадамдар туралы ›";
+"home_step_one" = "қадам";
+"home_step_few" = "қадам";
+"home_step_many" = "қадам";
+"home_distance_unit" = "км";
+"home_calorie_unit" = "ккал";

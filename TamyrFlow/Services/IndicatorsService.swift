@@ -11,6 +11,10 @@ final class IndicatorsService: ObservableObject {
     @Published private(set) var cards: [IndicatorCardModel] = []
     @Published private(set) var isLoading = false
     @Published var lastError: String?
+    #if TAMYRFLOW_BETA
+    /// Recent measurements from the same refresh that builds the cards. Used by home mini charts.
+    @Published private(set) var recentSamples: [DashboardRecentSample] = []
+    #endif
 
     private let auth: AuthService
     private var refreshTask: Task<Void, Never>?
@@ -106,6 +110,7 @@ final class IndicatorsService: ObservableObject {
     private func performRefresh(token: Int) async {
         guard let uid = auth.session?.user.id else {
             cards = IndicatorKind.firstReleaseCases.map { emptyCard(for: $0) }
+            recentSamples = []
             return
         }
         isLoading = true
@@ -147,6 +152,9 @@ final class IndicatorsService: ObservableObject {
             }
             cards = IndicatorKind.firstReleaseCases.map { kind in
                 buildCard(kind: kind, rows: parsed.filter { $0.metric == kind.metricKey }, start: start, end: end)
+            }
+            recentSamples = parsed.suffix(400).map {
+                DashboardRecentSample(metric: $0.metric, value: $0.value, secondary: $0.value_secondary, recordedAt: $0.recorded_at)
             }
             saveCards(userID: uid)
         } catch {

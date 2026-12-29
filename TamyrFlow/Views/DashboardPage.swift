@@ -31,45 +31,7 @@ struct DashboardPage: View {
     @Environment(\.appRouter) private var router
 
     var body: some View {
-        let _ = language.revision
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                watchCard
-                indicatorsSection
-                routeLink(.hrv) { HRVHomeCard() }
-                    .buttonStyle(.plain)
-                sleepHomeCard
-                activitySection
-            }
-            .padding(.horizontal, ProfileTheme.contentInset)
-            .padding(.top, 8)
-            .padding(.bottom, 20)
-        }
-        .background {
-            HomeBackgroundView()
-        }
-        .task {
-            metricSync.loadCache()
-            HRVHistoryStore.shared.reload()
-            sleepSync.loadLatestStoredSleepForHome()
-            await indicators.refreshIfStale()
-        }
-        .onChange(of: watchSync.finishedAt) { _, _ in
-            Task { await indicators.refresh() }
-        }
-        .onReturnToRoot(.home) {
-            sleepSync.loadLatestStoredSleepForHome()
-            Task { await indicators.refreshIfStale() }
-        }
-        .refreshOnReturn {
-            Task { await indicators.refreshIfDayChanged() }
-        }
-        .refreshable {
-            vm.healthService.dismissMeasurementOverlay()
-            await vm.performPullToRefresh(auth: auth)
-            await indicators.refresh()
-        }
+        BetaDashboardView(indicators: indicators)
     }
 
     private func routeLink<Label: View>(_ route: AppRoute, @ViewBuilder label: () -> Label) -> some View {

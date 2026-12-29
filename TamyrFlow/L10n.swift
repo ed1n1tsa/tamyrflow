@@ -50,6 +50,20 @@ enum L10n {
         static var activityWeekTotalFormat: String { tr("home_activity_week_total_format") }
         static var activityMonthTotalFormat: String { tr("home_activity_month_total_format") }
         static var activityMonthSummaryFormat: String { tr("home_activity_month_summary_format") }
+        static var notifications: String { tr("home_notifications") }
+        static var watchFallback: String { tr("home_watch_fallback") }
+        static var syncAt: String { tr("home_sync_at") }
+        static var syncUnknown: String { tr("home_sync_unknown") }
+        static var hourlyUnavailable: String { tr("home_hourly_unavailable") }
+        static var totalDay: String { tr("home_total_day") }
+        static var totalWeek: String { tr("home_total_week") }
+        static var totalMonth: String { tr("home_total_month") }
+        static var stepsDetails: String { tr("home_steps_details") }
+        static var stepOne: String { tr("home_step_one") }
+        static var stepFew: String { tr("home_step_few") }
+        static var stepMany: String { tr("home_step_many") }
+        static var distanceUnit: String { tr("home_distance_unit") }
+        static var calorieUnit: String { tr("home_calorie_unit") }
         static var weekdayMon: String { tr("home_weekday_mon") }
         static var weekdayTue: String { tr("home_weekday_tue") }
         static var weekdayWed: String { tr("home_weekday_wed") }

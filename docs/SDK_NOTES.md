@@ -289,7 +289,7 @@ A/B-тест на физическом iPhone 2026-12-23:
 
 Причина таймаута по бинарнику `VPPeripheralManage`: AllData стартует со сна, `readDeviceSleepDataComplete` вызывает `readOneDayFiveOriginalData`, а завершение пятиминутного этапа идёт только из `handleOneDayAllFiveMinuteData` или `handleOneDayDailyData`. Пока эти обработчики отбрасывались, `readDeviceFiveDataComplete` и `readDeviceAllDataComplete` не вызывались. На время контролируемой синхронизации эти два обработчика теперь пропускаются, чтобы AllData мог перейти дальше. Вне синхронизации они снова отбрасываются. Повторная проверка таймаута на устройстве ещё не выполнена.
 
-Конфигурация TestFlight: `Beta`, схема `TamyrFlow-Beta`, Archive = `Beta`. Флаги `TAMYRFLOW_BETA` и `-ObjC`. Версия Beta для следующей загрузки: `1.1.1` (23). Обычный `Release` остаётся сборкой 8 без `-ObjC`.
+Конфигурация TestFlight: `Beta`, схема `TamyrFlow-Beta`, Archive = `Beta`. Флаги `TAMYRFLOW_BETA` и `-ObjC`. Версия Beta для следующей загрузки: `1.1.1` (24). Обычный `Release` остаётся сборкой 8 без `-ObjC`.
 
 `-ObjC` подтягивает музыкальный код `DFUnits`: `DFAudioPlayer.o` использует `MPMediaQuery`, `MusicOfPhoneMode.o` использует `MPMediaItem`. Приложение эти API не вызывает. Для Beta в итоговый Info.plist добавлен `NSAppleMusicUsageDescription`. Разрешение программно не запрашивается. В VeepooBleSDK и JieLi-библиотеках MediaPlayer не найден.
 

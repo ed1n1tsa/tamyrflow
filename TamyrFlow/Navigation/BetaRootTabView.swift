@@ -62,9 +62,6 @@ struct BetaRootTabView: View {
             root(tab)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     BetaTabBar(router: router)
-                        .padding(.horizontal, 13)
-                        .padding(.top, 6)
-                        .padding(.bottom, 8)
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .toolbar(.hidden, for: .navigationBar)
@@ -192,19 +189,15 @@ private struct BetaTabBar: View {
                 } label: {
                     VStack(spacing: 4) {
                         Image(systemName: tab.systemImage)
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.system(size: 22, weight: .semibold))
                             .frame(width: 36, height: 28)
-                            .background {
-                                if isSelected {
-                                    Capsule(style: .continuous).fill(ProfileTheme.accent)
-                                }
-                            }
                         Text(title(for: tab))
-                            .font(AppFont.interBold(10))
+                            .font(.system(size: 11, weight: .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
+                            .foregroundStyle(isSelected ? Color.white : Color(red: 142 / 255, green: 155 / 255, blue: 179 / 255))
                     }
-                    .foregroundStyle(isSelected ? .white : ProfileTheme.muted)
+                    .foregroundStyle(isSelected ? Color(red: 52 / 255, green: 120 / 255, blue: 255 / 255) : Color(red: 142 / 255, green: 155 / 255, blue: 179 / 255))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -217,14 +210,18 @@ private struct BetaTabBar: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
         .frame(minHeight: ProfileTheme.tabBarHeight)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .background {
-            Capsule(style: .continuous)
-                .fill(Color(red: 0.02, green: 0.08, blue: 0.18).opacity(0.94))
-                .overlay(Capsule(style: .continuous).stroke(ProfileTheme.cardBorder, lineWidth: 1))
-                .shadow(color: .black.opacity(0.35), radius: 16, y: 4)
+            Color(red: 4 / 255, green: 14 / 255, blue: 35 / 255)
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(Color(red: 41 / 255, green: 53 / 255, blue: 77 / 255))
+                        .frame(height: 0.5)
+                }
+                .ignoresSafeArea(edges: .bottom)
         }
     }
 

@@ -1101,3 +1101,17 @@
 "metric_history_title" = "История измерений";
 "metric_week_average" = "Среднее за неделю";
 "metric_month_average" = "Среднее за месяц";
+"home_notifications" = "Уведомления";
+"home_watch_fallback" = "Часы";
+"home_sync_at" = "Синхронизация в %@";
+"home_sync_unknown" = "Время синхронизации неизвестно";
+"home_hourly_unavailable" = "Почасовые шаги за этот день недоступны";
+"home_total_day" = "За день";
+"home_total_week" = "За неделю";
+"home_total_month" = "За месяц";
+"home_steps_details" = "Подробнее о шагах ›";
+"home_step_one" = "шаг";
+"home_step_few" = "шага";
+"home_step_many" = "шагов";
+"home_distance_unit" = "км";
+"home_calorie_unit" = "ккал";
