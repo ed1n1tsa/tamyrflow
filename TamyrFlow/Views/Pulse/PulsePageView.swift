@@ -33,8 +33,13 @@ struct PulsePageView: View {
 
     var body: some View {
         #if TAMYRFLOW_BETA
-        let _ = language.revision
+        MetricPulseDetailPage(service: service)
+        #else
+        legacyBody
         #endif
+    }
+
+    private var legacyBody: some View {
         ZStack {
             GoalsBackgroundView()
 

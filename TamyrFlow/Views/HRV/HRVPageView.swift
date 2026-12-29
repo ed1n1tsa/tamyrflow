@@ -22,6 +22,10 @@ struct HRVPageView: View {
     }
 
     var body: some View {
+        MetricHRVDetailPage(store: store)
+    }
+
+    private var legacyBody: some View {
         let _ = language.revision
         let window = self.window
         let stats = HRVHistoryLogic.stats(HRVHistoryLogic.samples(store.samples, in: window), calendar: calendar)

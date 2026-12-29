@@ -514,6 +514,25 @@ enum L10n {
     #endif
 
     #if TAMYRFLOW_BETA
+    enum MetricDetail {
+        static var percent: String { tr("metric_unit_percent") }
+        static var pickDate: String { tr("metric_pick_date") }
+        static var noMeasurements: String { tr("metric_no_measurements") }
+        static var backToLatest: String { tr("metric_back_to_latest") }
+        static var atTime: String { tr("metric_at_time") }
+        static var dayAverage: String { tr("metric_day_average") }
+        static var dayTotal: String { tr("metric_day_total") }
+        static var seeAll: String { tr("metric_see_all") }
+        static var done: String { tr("metric_done") }
+        static var systolic: String { tr("metric_systolic") }
+        static var diastolic: String { tr("metric_diastolic") }
+        static var stepsTotal: String { tr("metric_steps_total") }
+        static var stepsDayAverage: String { tr("metric_steps_day_average") }
+        static var stepsDayMaximum: String { tr("metric_steps_day_maximum") }
+        static var stepsHourAverage: String { tr("metric_steps_hour_average") }
+        static var stepsHourMaximum: String { tr("metric_steps_hour_maximum") }
+    }
+
     enum HRV {
         static var title: String { tr("hrv_title") }
         static var unit: String { tr("hrv_unit") }

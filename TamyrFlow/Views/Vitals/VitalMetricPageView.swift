@@ -40,8 +40,13 @@ struct VitalMetricPageView: View {
 
     var body: some View {
         #if TAMYRFLOW_BETA
-        let _ = language.revision
+        MetricVitalDetailPage(service: service)
+        #else
+        legacyBody
         #endif
+    }
+
+    private var legacyBody: some View {
         ZStack {
             GoalsBackgroundView()
 
