@@ -1105,7 +1105,8 @@
 "home_watch_fallback" = "Часы";
 "home_sync_at" = "Синхронизация в %@";
 "home_sync_unknown" = "Время синхронизации неизвестно";
-"home_hourly_unavailable" = "Почасовые шаги за этот день недоступны";
+"home_hourly_unavailable" = "Почасовые данные недоступны";
+"home_day_total_caption" = "Всего за день";
 "home_total_day" = "За день";
 "home_total_week" = "За неделю";
 "home_total_month" = "За месяц";

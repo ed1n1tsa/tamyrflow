@@ -50,9 +50,16 @@ struct BetaDashboardView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.bottom, 12)
         }
         .background { MetricDetailStyle.background }
+        .overlay(alignment: .top) {
+            MetricDetailStyle.backgroundTop
+                .frame(height: 0)
+                .background(MetricDetailStyle.backgroundTop)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
         .task {
             metricSync.loadCache()
             hrv.reload()
@@ -234,7 +241,7 @@ struct BetaDashboardView: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text(MetricDetailFormat.unit(kind))
+                    Text(kind == .spo2 ? "%" : MetricDetailFormat.unit(kind))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(MetricDetailStyle.primary(kind))
                         .lineLimit(1)
@@ -388,17 +395,26 @@ struct BetaDashboardView: View {
                 onCalendar: { showCalendar = true }
             )
             VStack(spacing: 4) {
-                Text(selectedStepsText(selected))
-                    .font(.system(size: 44, weight: .bold))
-                    .foregroundStyle(.white)
-                    .monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(selectedNumber(selected))
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                    if selected?.steps != nil {
+                        Text(stepWord(selected?.steps))
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(MetricDetailStyle.primary(.steps))
+                    }
+                }
                 Text(selectedCaption(selected))
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(MetricDetailStyle.secondaryText)
             }
             .frame(maxWidth: .infinity)
-            if bars.allSatisfy({ $0.steps == nil }) {
-                Text(activityPeriod == .day ? L10n.Home.hourlyUnavailable : L10n.Home.noActivityData)
+            if activityPeriod == .day, bars.isEmpty {
+                dayFallback
+            } else if bars.allSatisfy({ $0.steps == nil }) {
+                Text(L10n.Home.noActivityData)
                     .font(.system(size: 14))
                     .foregroundStyle(MetricDetailStyle.tertiaryText)
                     .frame(maxWidth: .infinity, minHeight: 120)
@@ -512,7 +528,7 @@ struct BetaDashboardView: View {
         if kind == .bloodPressure, let secondary = sample.secondary {
             return "\(Int(sample.value.rounded()))/\(Int(secondary.rounded()))"
         }
-        if kind == .spo2 { return "\(Int(sample.value.rounded()))%" }
+        if kind == .spo2 { return DashboardActivityLogic.oxygenParts(sample.value).number }
         return MetricDetailFormat.number(sample.value, kind: kind)
     }
 
@@ -544,10 +560,11 @@ struct BetaDashboardView: View {
     private var activityBars: [DashboardStepBar] {
         switch activityPeriod {
         case .day:
+            let local = localHourBars
+            if !local.isEmpty { return local }
             let hours = DashboardActivityLogic.hourBars(samples: stepSamples, day: activityEnd, today: today, now: Date(), calendar: calendar)
             if !hours.isEmpty { return hours }
-            let total = dayTotal(activityEnd)
-            return [DashboardStepBar(id: "day", start: activityEnd, end: activityEnd, steps: total, selectable: true)]
+            return []
         case .week:
             return DashboardActivityLogic.dayBars(
                 days: DashboardActivityLogic.weekDays(endingOn: activityEnd, calendar: calendar),
@@ -563,6 +580,13 @@ struct BetaDashboardView: View {
                 calendar: calendar
             )
         }
+    }
+
+    private var localHourBars: [DashboardStepBar] {
+        let table = vm.bleService.connectedDevice?.deviceAddress ?? vm.bleService.pairedDeviceAddress
+        guard let table, !table.isEmpty else { return [] }
+        let blocks = DashboardStepLocalReader.blocks(on: activityEnd, tableID: table, calendar: calendar)
+        return DashboardActivityLogic.hourBarsFromIntervals(blocks, day: activityEnd, today: today, now: Date(), calendar: calendar)
     }
 
     private var dailyTotals: [Date: Double] {
@@ -636,23 +660,63 @@ struct BetaDashboardView: View {
     }
 
     private var periodTotalText: String {
-        guard let total = DashboardActivityLogic.periodTotal(activityBars) else { return "—" }
-        return stepPhrase(Int(total.rounded()))
+        if let total = DashboardActivityLogic.periodTotal(activityBars) {
+            return stepPhrase(Int(total.rounded()))
+        }
+        if activityPeriod == .day, let total = dayTotal(activityEnd) ?? (calendar.isDateInToday(activityEnd) ? todaySteps.map(Double.init) : nil) {
+            return stepPhrase(Int(total.rounded()))
+        }
+        return "—"
     }
 
-    private func selectedStepsText(_ bar: DashboardStepBar?) -> String {
-        guard let steps = bar?.steps else { return "—" }
-        return stepPhrase(Int(steps.rounded()))
+    private var dayFallback: some View {
+        VStack(spacing: 8) {
+            if let total = dayTotal(activityEnd) ?? (calendar.isDateInToday(activityEnd) ? todaySteps.map(Double.init) : nil) {
+                Text(L10n.Home.hourlyUnavailable)
+                    .font(.system(size: 14))
+                    .foregroundStyle(MetricDetailStyle.secondaryText)
+                if let goal = stepGoal, calendar.isDateInToday(activityEnd) {
+                    Text(DashboardActivityLogic.goalPercent(steps: Int(total.rounded()), goal: goal) ?? "")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(MetricDetailStyle.primary(.steps))
+                }
+            } else {
+                Text(L10n.Home.noActivityData)
+                    .font(.system(size: 14))
+                    .foregroundStyle(MetricDetailStyle.tertiaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 72)
+    }
+
+    private func selectedNumber(_ bar: DashboardStepBar?) -> String {
+        guard let steps = bar?.steps else {
+            if activityPeriod == .day, let total = dayTotal(activityEnd) ?? todaySteps.map(Double.init) {
+                return MetricDetailFormat.number(total, kind: .steps)
+            }
+            return "—"
+        }
+        return MetricDetailFormat.number(steps, kind: .steps)
+    }
+
+    private func stepWord(_ steps: Double?) -> String {
+        DashboardActivityLogic.stepWord(
+            count: Int((steps ?? 0).rounded()),
+            language: LanguageStoreBootstrap.code,
+            one: L10n.Home.stepOne,
+            few: L10n.Home.stepFew,
+            many: L10n.Home.stepMany
+        )
     }
 
     private func selectedCaption(_ bar: DashboardStepBar?) -> String {
-        guard let bar else { return L10n.Home.noData }
-        if activityPeriod == .day, activityBars.count > 1 {
-            return "\(MetricDetailFormat.clock(bar.start)) — \(MetricDetailFormat.clock(bar.end))"
+        if activityPeriod == .day, activityBars.count == 24, let bar, selectedBarID != nil {
+            return "\(MetricDetailFormat.clock(bar.start))–\(MetricDetailFormat.clock(bar.end))"
         }
         if activityPeriod == .day {
-            return MetricDetailFormat.dayTitle(bar.start, today: calendar.startOfDay(for: today), calendar: calendar)
+            return L10n.Home.dayTotalCaption
         }
+        guard let bar else { return L10n.Home.noData }
         if activityPeriod == .week {
             return weekdayDate(bar.start)
         }

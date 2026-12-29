@@ -27,6 +27,24 @@ struct DashboardStepSample: Equatable {
     var value: Double
 }
 
+struct DashboardStepBlock: Equatable {
+    var date: Date
+    /// Interval steps for this block. Nil means the block has no step reading.
+    var steps: Double?
+}
+
+struct SleepMiniSegment: Equatable {
+    var start: Date
+    var end: Date
+    var stage: Int
+}
+
+struct SleepMiniFrame: Equatable {
+    var x: Double
+    var width: Double
+    var stage: Int
+}
+
 enum DashboardActivityLogic {
     static func startOfDay(_ date: Date, calendar: Calendar) -> Date {
         calendar.startOfDay(for: date)
@@ -174,6 +192,75 @@ enum DashboardActivityLogic {
         }
         if language.hasPrefix("en") { return n == 1 ? one : many }
         return many
+    }
+
+    /// Groups interval step blocks by hour. Repeated timestamps keep the first reading.
+    static func hourBarsFromIntervals(
+        _ blocks: [DashboardStepBlock],
+        day: Date,
+        today: Date,
+        now: Date,
+        calendar: Calendar
+    ) -> [DashboardStepBar] {
+        let start = calendar.startOfDay(for: day)
+        var seen = Set<TimeInterval>()
+        var buckets = Array(repeating: 0.0, count: 24)
+        var found = false
+        for block in blocks.sorted(by: { $0.date < $1.date }) {
+            guard calendar.isDate(block.date, inSameDayAs: start), let steps = block.steps, steps >= 0 else { continue }
+            let stamp = block.date.timeIntervalSince1970
+            guard seen.insert(stamp).inserted else { continue }
+            found = true
+            let hour = calendar.component(.hour, from: block.date)
+            buckets[hour] += steps
+        }
+        guard found, buckets.contains(where: { $0 > 0 }) else { return [] }
+        let isToday = calendar.isDate(start, inSameDayAs: today)
+        let currentHour = calendar.component(.hour, from: now)
+        return (0..<24).map { hour in
+            let hourStart = calendar.date(byAdding: .hour, value: hour, to: start) ?? start
+            let hourEnd = calendar.date(byAdding: .hour, value: 1, to: hourStart) ?? hourStart
+            let future = isToday && hour > currentHour
+            return DashboardStepBar(
+                id: "hour-\(hour)",
+                start: hourStart,
+                end: hourEnd,
+                steps: future ? nil : buckets[hour],
+                selectable: !future
+            )
+        }
+    }
+
+    static func mergedSleep(_ spans: [SleepMiniSegment]) -> [SleepMiniSegment] {
+        var result: [SleepMiniSegment] = []
+        for span in spans.sorted(by: { $0.start < $1.start }) where span.end > span.start {
+            if var last = result.last, last.stage == span.stage, span.start.timeIntervalSince(last.end) <= 1 {
+                last.end = max(last.end, span.end)
+                result[result.count - 1] = last
+            } else {
+                result.append(span)
+            }
+        }
+        return result
+    }
+
+    /// Places every sleep segment inside `width`. Time proportions are preserved and nothing is laid out past the edges.
+    static func sleepFrames(_ spans: [SleepMiniSegment], width: Double) -> [SleepMiniFrame] {
+        let merged = mergedSleep(spans)
+        guard let start = merged.first?.start, let end = merged.map(\.end).max(), width > 0 else { return [] }
+        let duration = max(end.timeIntervalSince(start), 1)
+        return merged.map { span in
+            let x = width * span.start.timeIntervalSince(start) / duration
+            let endX = width * span.end.timeIntervalSince(start) / duration
+            let clampedX = min(max(x, 0), width)
+            let clampedEnd = min(max(endX, clampedX), width)
+            return SleepMiniFrame(x: clampedX, width: max(0, clampedEnd - clampedX), stage: span.stage)
+        }
+    }
+
+    static func oxygenParts(_ value: Double?) -> (number: String, unit: String) {
+        guard let value else { return ("—", "%") }
+        return ("\(Int(value.rounded()))", "%")
     }
 
     static func sparkline(_ values: [Double], limit: Int = 24) -> [Double] {

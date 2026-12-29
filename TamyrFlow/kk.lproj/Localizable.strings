@@ -1105,7 +1105,8 @@
 "home_watch_fallback" = "Сағат";
 "home_sync_at" = "Синхрондау %@";
 "home_sync_unknown" = "Синхрондау уақыты белгісіз";
-"home_hourly_unavailable" = "Бұл күннің сағаттық қадамдары жоқ";
+"home_hourly_unavailable" = "Сағаттық деректер жоқ";
+"home_day_total_caption" = "Күндік қорытынды";
 "home_total_day" = "Күн бойынша";
 "home_total_week" = "Апта бойынша";
 "home_total_month" = "Ай бойынша";

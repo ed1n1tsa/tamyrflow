@@ -55,6 +55,7 @@ enum L10n {
         static var syncAt: String { tr("home_sync_at") }
         static var syncUnknown: String { tr("home_sync_unknown") }
         static var hourlyUnavailable: String { tr("home_hourly_unavailable") }
+        static var dayTotalCaption: String { tr("home_day_total_caption") }
         static var totalDay: String { tr("home_total_day") }
         static var totalWeek: String { tr("home_total_week") }
         static var totalMonth: String { tr("home_total_month") }

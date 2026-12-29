@@ -56,28 +56,50 @@ struct DashboardSleepMiniChart: View {
     let spans: [SleepSpan]
 
     var body: some View {
-        GeometryReader { geo in
-            let start = spans.first?.start ?? Date()
-            let end = spans.last?.end ?? start.addingTimeInterval(1)
-            let duration = max(end.timeIntervalSince(start), 1)
-            HStack(alignment: .bottom, spacing: 1) {
-                ForEach(spans) { span in
-                    let width = max(2, geo.size.width * span.end.timeIntervalSince(span.start) / duration)
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(SleepStyle.color(span.stage).opacity(0.9))
-                        .frame(width: width, height: height(for: span.stage, in: geo.size.height))
-                }
+        Canvas { context, size in
+            let segments = spans.map {
+                SleepMiniSegment(start: $0.start, end: $0.end, stage: stageCode($0.stage))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            let frames = DashboardActivityLogic.sleepFrames(segments, width: Double(size.width))
+            for frame in frames where frame.width > 0 {
+                let height = size.height * heightRatio(frame.stage)
+                let rect = CGRect(
+                    x: frame.x,
+                    y: size.height - height,
+                    width: max(frame.width - 0.4, 0.4),
+                    height: height
+                )
+                let path = Path(roundedRect: rect, cornerRadius: min(2, rect.width / 2))
+                context.fill(path, with: .color(color(frame.stage)))
+            }
         }
     }
 
-    private func height(for stage: SleepStage, in maxHeight: CGFloat) -> CGFloat {
+    private func stageCode(_ stage: SleepStage) -> Int {
         switch stage {
-        case .deep: return maxHeight
-        case .light: return maxHeight * 0.72
-        case .rem: return maxHeight * 0.55
-        case .awake, .insomnia: return maxHeight * 0.32
+        case .deep: return 0
+        case .light: return 1
+        case .rem: return 2
+        case .awake: return 3
+        case .insomnia: return 4
+        }
+    }
+
+    private func heightRatio(_ stage: Int) -> CGFloat {
+        switch stage {
+        case 0: return 1
+        case 1: return 0.72
+        case 2: return 0.55
+        default: return 0.32
+        }
+    }
+
+    private func color(_ stage: Int) -> Color {
+        switch stage {
+        case 0: return Color(red: 0.42, green: 0.36, blue: 1.0)
+        case 1: return Color(red: 0.33, green: 0.68, blue: 1.0)
+        case 2: return Color(red: 0.55, green: 0.78, blue: 1.0)
+        default: return Color(red: 132 / 255, green: 159 / 255, blue: 255 / 255)
         }
     }
 }
@@ -114,7 +136,7 @@ struct InteractiveStepsChart: View {
                                     LinearGradient(
                                         colors: selected
                                             ? [MetricDetailStyle.secondary(.steps), MetricDetailStyle.primary(.steps)]
-                                            : [MetricDetailStyle.primary(.steps).opacity(0.38), MetricDetailStyle.primary(.steps).opacity(0.22)],
+                                            : [MetricDetailStyle.primary(.steps).opacity(0.48), MetricDetailStyle.primary(.steps).opacity(0.32)],
                                         startPoint: .top,
                                         endPoint: .bottom
                                     )
@@ -147,7 +169,7 @@ struct InteractiveStepsChart: View {
                     .frame(width: plot.width, height: geo.size.height)
                 }
             }
-            .frame(height: 200)
+            .frame(height: 190)
             GeometryReader { geo in
                 let width = max(1, geo.size.width - 42)
                 ForEach(Array(labels.enumerated()), id: \.offset) { _, item in

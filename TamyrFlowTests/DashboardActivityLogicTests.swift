@@ -140,6 +140,87 @@ final class DashboardActivityLogicTests: XCTestCase {
         XCTAssertFalse(DashboardActivityLogic.canMoveForward(end: day(2026, 12, 29), today: day(2026, 12, 29), calendar: calendar))
     }
 
+    func testIntervalBlocksGroupByHourAndIgnoreRepeats() {
+        let blocks = [
+            DashboardStepBlock(date: day(2026, 12, 29, hour: 14), steps: 20),
+            DashboardStepBlock(date: day(2026, 12, 29, hour: 14), steps: 20),
+            DashboardStepBlock(date: calendar.date(byAdding: .minute, value: 10, to: day(2026, 12, 29, hour: 14))!, steps: 17),
+            DashboardStepBlock(date: day(2026, 12, 29, hour: 16), steps: 0)
+        ]
+        let bars = DashboardActivityLogic.hourBarsFromIntervals(
+            blocks,
+            day: day(2026, 12, 29),
+            today: day(2026, 12, 29),
+            now: day(2026, 12, 29, hour: 18),
+            calendar: calendar
+        )
+        XCTAssertEqual(bars.count, 24)
+        XCTAssertEqual(bars[14].steps, 37)
+        XCTAssertEqual(bars[16].steps, 0)
+        XCTAssertEqual(bars[3].steps, 0)
+        XCTAssertNil(bars[19].steps)
+        XCTAssertFalse(bars[19].selectable)
+        XCTAssertEqual(DashboardActivityLogic.periodTotal(bars), 37)
+    }
+
+    func testMissingStepBlocksDoNotInventHours() {
+        let bars = DashboardActivityLogic.hourBarsFromIntervals(
+            [DashboardStepBlock(date: day(2026, 12, 29, hour: 12), steps: nil)],
+            day: day(2026, 12, 29),
+            today: day(2026, 12, 29),
+            now: day(2026, 12, 29, hour: 16),
+            calendar: calendar
+        )
+        XCTAssertTrue(bars.isEmpty)
+    }
+
+    func testOneActiveHourKeepsItsPlaceOnTheDayScale() {
+        let bars = DashboardActivityLogic.hourBarsFromIntervals(
+            [DashboardStepBlock(date: day(2026, 12, 29, hour: 9), steps: 99)],
+            day: day(2026, 12, 29),
+            today: day(2026, 12, 29),
+            now: day(2026, 12, 29, hour: 16),
+            calendar: calendar
+        )
+        XCTAssertEqual(bars.count, 24)
+        XCTAssertEqual(DashboardActivityLogic.barIndex(at: 0, width: 240, bars: bars), 0)
+        XCTAssertEqual(DashboardActivityLogic.barIndex(at: 239, width: 240, bars: bars), 16)
+        XCTAssertEqual(bars[9].steps, 99)
+    }
+
+    func testSleepFramesStayInsideTheWidth() {
+        let start = day(2026, 12, 28, hour: 23)
+        let spans = (0..<80).map { index in
+            SleepMiniSegment(
+                start: start.addingTimeInterval(Double(index) * 600),
+                end: start.addingTimeInterval(Double(index + 1) * 600),
+                stage: index % 3
+            )
+        }
+        let frames = DashboardActivityLogic.sleepFrames(spans, width: 108)
+        XCTAssertFalse(frames.isEmpty)
+        XCTAssertGreaterThanOrEqual(frames.first?.x ?? -1, 0)
+        XCTAssertLessThanOrEqual((frames.last?.x ?? 0) + (frames.last?.width ?? 0), 108.001)
+        XCTAssertEqual(frames.reduce(0) { $0 + $1.width }, 108, accuracy: 0.01)
+    }
+
+    func testAdjacentEqualSleepStagesMerge() {
+        let start = day(2026, 12, 28, hour: 23)
+        let merged = DashboardActivityLogic.mergedSleep([
+            SleepMiniSegment(start: start, end: start.addingTimeInterval(600), stage: 1),
+            SleepMiniSegment(start: start.addingTimeInterval(600), end: start.addingTimeInterval(1200), stage: 1)
+        ])
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged[0].end, start.addingTimeInterval(1200))
+    }
+
+    func testOxygenFormattingKeepsOnePercentSign() {
+        let parts = DashboardActivityLogic.oxygenParts(98)
+        XCTAssertEqual(parts.number, "98")
+        XCTAssertEqual(parts.unit, "%")
+        XCTAssertFalse(parts.number.contains("%"))
+    }
+
     func testHistoricalDefaultSelectsLastDayWithData() {
         let today = day(2026, 12, 29)
         let end = day(2026, 12, 22)
